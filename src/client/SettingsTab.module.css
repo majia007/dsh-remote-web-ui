@@ -2,13 +2,6 @@
  * 远程访问设置页样式。只引用宿主设计 token（--dsw-*），兜底用 CSS 系统色；
  * 字号走共享的四档变量，随设置里的界面字号缩放。
  */
-body {
-  --dsh-plugin-font-boost: max(0px, calc(var(--dsh-content-font-size, 14px) - 15px));
-  --dsh-plugin-fs-11: min(var(--dsh-content-font-size, 14px), calc(11px + var(--dsh-plugin-font-boost)));
-  --dsh-plugin-fs-12: min(var(--dsh-content-font-size, 14px), calc(12px + var(--dsh-plugin-font-boost)));
-  --dsh-plugin-fs-13: min(var(--dsh-content-font-size, 14px), calc(13px + var(--dsh-plugin-font-boost)));
-  --dsh-plugin-fs-14: min(var(--dsh-content-font-size, 14px), calc(14px + var(--dsh-plugin-font-boost)));
-}
 
 .section {
   display: flex;
@@ -28,15 +21,15 @@ body {
 
 .title {
   margin: 0;
-  font-size: calc(16px + var(--dsh-plugin-font-boost, 0px));
-  line-height: calc(22px + var(--dsh-plugin-font-boost, 0px));
+  font-size: calc(16px + var(--dsrw-font-boost, 0px));
+  line-height: calc(22px + var(--dsrw-font-boost, 0px));
   font-weight: 600;
 }
 
 .subtitle {
   margin: 0;
-  font-size: var(--dsh-plugin-fs-12, 12px);
-  line-height: calc(18px + var(--dsh-plugin-font-boost, 0px));
+  font-size: var(--dsrw-fs-12, 12px);
+  line-height: calc(18px + var(--dsrw-font-boost, 0px));
   color: var(--dsw-alias-label-tertiary, GrayText);
 }
 
@@ -54,13 +47,13 @@ body {
   align-items: center;
   gap: 8px;
   margin: 0;
-  font-size: var(--dsh-plugin-fs-13, 13px);
+  font-size: var(--dsrw-fs-13, 13px);
   font-weight: 500;
 }
 
 .statusMeta {
   margin-left: auto;
-  font-size: var(--dsh-plugin-fs-12, 12px);
+  font-size: var(--dsrw-fs-12, 12px);
   color: var(--dsw-alias-label-tertiary, GrayText);
   font-variant-numeric: tabular-nums;
 }
@@ -84,8 +77,8 @@ body {
 
 .statusError {
   margin: 0;
-  font-size: var(--dsh-plugin-fs-12, 12px);
-  line-height: calc(18px + var(--dsh-plugin-font-boost, 0px));
+  font-size: var(--dsrw-fs-12, 12px);
+  line-height: calc(18px + var(--dsrw-font-boost, 0px));
   color: var(--dsw-alias-state-error-primary, #d9534f);
 }
 
@@ -95,7 +88,7 @@ body {
   border-radius: var(--dsw-radius-sm, 6px);
   background: color-mix(in srgb, var(--dsw-alias-state-warn-primary, #dd8629) 12%, transparent);
   color: var(--dsw-alias-state-warn-label, #dd8629);
-  font-size: var(--dsh-plugin-fs-12, 12px);
+  font-size: var(--dsrw-fs-12, 12px);
 }
 
 .card {
@@ -116,8 +109,8 @@ body {
 
 .cardTitle {
   margin: 0;
-  font-size: var(--dsh-plugin-fs-14, 14px);
-  line-height: calc(20px + var(--dsh-plugin-font-boost, 0px));
+  font-size: var(--dsrw-fs-14, 14px);
+  line-height: calc(20px + var(--dsrw-font-boost, 0px));
   font-weight: 600;
 }
 
@@ -128,7 +121,7 @@ body {
 }
 
 .label {
-  font-size: var(--dsh-plugin-fs-12, 12px);
+  font-size: var(--dsrw-fs-12, 12px);
   color: var(--dsw-alias-label-secondary, GrayText);
 }
 
@@ -141,7 +134,7 @@ body {
   background: var(--dsw-alias-bg-layer-1, Canvas);
   color: inherit;
   font: inherit;
-  font-size: var(--dsh-plugin-fs-14, 14px);
+  font-size: var(--dsrw-fs-14, 14px);
 }
 
 .input:focus-visible {
@@ -152,8 +145,8 @@ body {
 
 .hint {
   margin: 0;
-  font-size: var(--dsh-plugin-fs-12, 12px);
-  line-height: calc(18px + var(--dsh-plugin-font-boost, 0px));
+  font-size: var(--dsrw-fs-12, 12px);
+  line-height: calc(18px + var(--dsrw-font-boost, 0px));
   color: var(--dsw-alias-label-tertiary, GrayText);
 }
 
@@ -163,7 +156,7 @@ body {
   padding: 7px 14px;
   border-radius: var(--dsw-radius-sm, 6px);
   font: inherit;
-  font-size: var(--dsh-plugin-fs-13, 13px);
+  font-size: var(--dsrw-fs-13, 13px);
   font-weight: 500;
   cursor: pointer;
 }
@@ -197,8 +190,8 @@ body {
   padding: 1px 8px;
   border-radius: 999px;
   corner-shape: round;
-  font-size: var(--dsh-plugin-fs-11, 11px);
-  line-height: calc(16px + var(--dsh-plugin-font-boost, 0px));
+  font-size: var(--dsrw-fs-11, 11px);
+  line-height: calc(16px + var(--dsrw-font-boost, 0px));
 }
 
 .badgeOn {
@@ -216,7 +209,7 @@ body {
   margin: 0;
   padding: 8px 10px;
   border-radius: var(--dsw-radius-sm, 6px);
-  font-size: var(--dsh-plugin-fs-12, 12px);
+  font-size: var(--dsrw-fs-12, 12px);
 }
 
 .noticeOk {
@@ -248,7 +241,7 @@ body {
   background: transparent;
   color: var(--dsw-alias-label-secondary, GrayText);
   font: inherit;
-  font-size: var(--dsh-plugin-fs-12, 12px);
+  font-size: var(--dsrw-fs-12, 12px);
   cursor: pointer;
 }
 
@@ -323,14 +316,14 @@ body {
   flex: 1 1 auto;
   min-width: 0;
   font-family: var(--dsw-font-family-mono, ui-monospace, Consolas, monospace);
-  font-size: var(--dsh-plugin-fs-11, 11px);
+  font-size: var(--dsrw-fs-11, 11px);
   overflow-wrap: anywhere;
   user-select: all;
 }
 
 .addressKind {
   flex: none;
-  font-size: var(--dsh-plugin-fs-11, 11px);
+  font-size: var(--dsrw-fs-11, 11px);
   color: var(--dsw-alias-label-tertiary, GrayText);
 }
 
@@ -360,7 +353,7 @@ body {
 }
 
 .copied {
-  font-size: var(--dsh-plugin-fs-11, 11px);
+  font-size: var(--dsrw-fs-11, 11px);
   color: var(--dsw-alias-state-success-label, #2e9e5b);
 }
 
@@ -381,7 +374,7 @@ body {
   padding: 2px 4px;
   border-radius: var(--dsw-radius-xs, 4px);
   cursor: pointer;
-  font-size: var(--dsh-plugin-fs-13, 13px);
+  font-size: var(--dsrw-fs-13, 13px);
 }
 
 .hostOption:hover {
@@ -412,6 +405,6 @@ body {
 .hostValue {
   flex: none;
   font-family: var(--dsw-font-family-mono, ui-monospace, Consolas, monospace);
-  font-size: var(--dsh-plugin-fs-11, 11px);
+  font-size: var(--dsrw-fs-11, 11px);
   color: var(--dsw-alias-label-tertiary, GrayText);
 }

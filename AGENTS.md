@@ -37,6 +37,18 @@ DSH 的 `/api` 栅栏（`packages/client/connection/src/api-request-trust.ts`）
 | `src/host/directory-picker.ts` | 装载 browse 目录选择交互：运行期先停掉已激活的宿主 auto 行（native），再 create browse 后端 + 表面两行；Loader 缺失时静默跳过 |
 | `cordis.patch.yml` | 插件行 + 冷启动覆盖：禁用宿主 `directory-picker`（auto）行。**browse 两行不在这里**（运行期启用不重放 disabled 覆盖，静态 insert 会撞服务） |
 
+## 共享基础设施（vendored 副本）
+
+三份**生成文件**（全仓一份规范源，同步渲染后随包提交；勿手改——同步会覆盖，门禁会失败）：
+
+| 文件 | 作用 |
+|---|---|
+| `build/preset-kernel.mjs` | 构建 preset 的稳定内核；`build/preset.mjs` 只写本包差异（`CSS_SHEET_ORDER` 等） |
+| `src/host/connection-fence.ts` | connection 准入判定（`admissionStatus`；connection 在 inject 名单里，不需要回退分支） |
+| `src/client/tokens.module.css` | 共享字号变量块，按 `dsrw-` 前缀生成 |
+
+`tests/shared-vendored.test.mjs` 是配套门禁：头行 `@<sha256>` = 正文（LF 归一）内容哈希；CSS 里禁止 `--dsh-plugin-*` 与裸 `--fs-*` / `--font-boost`；`lib/client.js` 里只允许带 `dsrw-` 前缀的名字。门禁读 `lib/` 产物，`pnpm test` 前先 `pnpm build`。
+
 ## 构建与验证
 
 ```bash
@@ -127,21 +139,21 @@ hero 行的位置靠 CSS 配合：宿主把插件选项包进 `.heroOptions`（`
 
 两个 CSS Modules：`src/client/SettingsTab.module.css` 与 `src/client/CreateWorkspace.module.css`，类名前缀 `dsrw-`。设计语言以宿主 checkout 为唯一来源：视觉按名引用 `--dsw-*` token；兜底用 CSS 系统色（Canvas / CanvasText / GrayText / AccentColor 及其 color-mix），**禁止抄宿主 hex**；实心状态色块前景用 `--dsw-alias-bg-layer-3` 或 `--dsw-alias-label-primary-foreground`；`border-radius: 50%` / `999px` 等不封顶圆角必须在同一规则里配 `corner-shape: round`（宿主给 `*` 套了 `superellipse(1.5)`）；禁止 inline style 对象，样式写 `*.module.css`、构建期 lightningcss 编译、factory 求值期注入带 `data-plugin-css` 的 `<style>`；`[data-slot]` 是唯一稳定锚点，CSS Module 类名带哈希不可当契约。
 
-**字号响应（全插件统一）**：字号随 `--dsh-content-font-size`（标准 14px）缩放；14/15px 用设计字号，更小以用户字号为上限，更大按 `max(0, 用户字号 - 15px)` 增量上调。变量块贴在本插件主 CSS 顶部（两份 CSS 共用一份、同一 bundle 一起注入）：
+**字号响应（全插件统一）**：字号随 `--dsh-content-font-size`（标准 14px）缩放；14/15px 用设计字号，更小以用户字号为上限，更大按 `max(0, 用户字号 - 15px)` 增量上调。变量块是**生成文件** `src/client/tokens.module.css`（规范源在根仓 `_shared/css/tokens.css`，同步时加 `dsrw-` 前缀；`CSS_SHEET_ORDER` 里必须排第一，两张表都引用它）：
 
 ```css
 body {
-  --dsh-plugin-font-boost: max(0px, calc(var(--dsh-content-font-size, 14px) - 15px));
-  --dsh-plugin-fs-11: min(var(--dsh-content-font-size, 14px), calc(11px + var(--dsh-plugin-font-boost)));
-  --dsh-plugin-fs-12: min(var(--dsh-content-font-size, 14px), calc(12px + var(--dsh-plugin-font-boost)));
-  --dsh-plugin-fs-13: min(var(--dsh-content-font-size, 14px), calc(13px + var(--dsh-plugin-font-boost)));
-  --dsh-plugin-fs-14: min(var(--dsh-content-font-size, 14px), calc(14px + var(--dsh-plugin-font-boost)));
+  --dsrw-font-boost: max(0px, calc(var(--dsh-content-font-size, 14px) - 15px));
+  --dsrw-fs-11: min(var(--dsh-content-font-size, 14px), calc(11px + var(--dsrw-font-boost)));
+  --dsrw-fs-12: min(var(--dsh-content-font-size, 14px), calc(12px + var(--dsrw-font-boost)));
+  --dsrw-fs-13: min(var(--dsh-content-font-size, 14px), calc(13px + var(--dsrw-font-boost)));
+  --dsrw-fs-14: min(var(--dsh-content-font-size, 14px), calc(14px + var(--dsrw-font-boost)));
 }
 ```
 
 - 四档按信息层级：11 = 角标/计数/代码片段/标签胶囊；12 = 辅助说明与元信息；13 = 正文与行标题；14 = 输入框/按钮文字；没有 10px 档。
-- 11–14px 写 `var(--dsh-plugin-fs-N, Npx)`；16px+ 结构字号写 `calc(16px + var(--dsh-plugin-font-boost, 0px))`；固定行高同步加 boost。
-- `happy-dom` 不解析 `min()`：结构断言测试要把 `--dsh-plugin-fs-*` 覆盖成设计值。
+- 11–14px 写 `var(--dsrw-fs-N, Npx)`；16px+ 结构字号写 `calc(16px + var(--dsrw-font-boost, 0px))`；固定行高同步加 boost。
+- `happy-dom` 不解析 `min()`：结构断言测试要把 `--dsrw-fs-*` 覆盖成设计值。
 
 ## client bundle 与模块表（本地副本）
 

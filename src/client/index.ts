@@ -12,6 +12,8 @@
  * custom `dsh-app://` scheme, while every browser (remote entry or local) is
  * http/https — the page's own protocol is the exact signal.
  */
+// 共享字号变量块(生成文件,勿手改):两张样式表的 --dsrw-fs-* 由它提供(注入序见 preset 的 CSS_SHEET_ORDER)。
+import './tokens.module.css'
 import type { Context } from '@deepseek-ai/cordis'
 import { API_PREFIX } from '../shared.ts'
 import { CreateWorkspaceEntry } from './CreateWorkspace.tsx'
