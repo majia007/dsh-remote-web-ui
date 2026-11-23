@@ -126,7 +126,7 @@ browse 的浏览与新建都在页面里，读写的仍是 **Host 文件系统**
 
 hero 行的位置靠 CSS 配合：宿主把插件选项包进 `.heroOptions`（`margin-left:auto` 推到行尾），盒内的 `order` 出不了盒，所以本包把该 div 摊平成 `display: contents`（它无边框/内距/底色，gap 与行同为 2px），再用 `[data-slot=…]` 锚点给三组排 `order`：工作区 chip（宿主默认 0）→ 本入口（1）→ 模式选择器（2）→ 同槽其它插件选项（3）。副作用只此一条：同槽其它条目落到模式选择器之后——宿主里 agentPreset 本就渲染在 heroOptions 之前，这个相对顺序与宿主一致，条目之间的先后不变。
 
-**只在 DSH 桌面客户端里注册**。判断用页面协议：桌面客户端把页面装在自己的自定义协议 `dsh-app://app/` 下（`apps/desktop/src/main.ts` 的 `protocol.handle`，宿主自己判断窗口也用 `mainFrame.url.startsWith('dsh-app://app/')`），普通浏览器——含远程入口与本机浏览器——都是 http/https。`location.protocol === 'dsh-app:'` 即精确信号；`window.__DSH_DIRECTORY_PICKER__` 存在与否同样可用，但协议更直接。
+**只在 DSH 桌面客户端里注册**：系统目录框开在 Host 屏幕上，浏览器（含远程入口）里不出现这个入口。
 
 - Host 侧 `src/host/native-pick.ts`：`powershell.exe -NoProfile -NonInteractive -STA -EncodedCommand <UTF-16LE base64>` 跑 `System.Windows.Forms.FolderBrowserDialog`；10 分钟超时、AbortSignal 取消（kill 子进程）、stdout 去行尾换行、空输出=用户取消。
 - 为什么不复用宿主 `@deepseek-ai/dsh-host-directory-picker-native`：它在宿主 asar 的依赖树里，本包裸 `import` 从插件目录解析不到；经 `ctx.loader` 加载会实例化其 default class 并注册 `ctx.directoryPicker`，与远端可用的 browse 后端重名。所以只能自己弹系统框（经典对话框，观感比宿主那套 IFileOpenDialog 旧）。
