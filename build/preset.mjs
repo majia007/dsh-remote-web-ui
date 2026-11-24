@@ -19,6 +19,7 @@ const CSS_SHEET_ORDER = [
   'tokens.module.css',
   'SettingsTab.module.css',
   'CreateWorkspace.module.css',
+  'FileTransfer.module.css',
 ]
 
 export function makeConfigs() {

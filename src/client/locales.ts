@@ -45,6 +45,10 @@ export const zh = {
   createLabel: '选择文件夹…',
   createBusy: '选择中…',
   createTitle: '用系统目录框选择文件夹，创建并切换工作区（仅 DSH 桌面客户端）',
+  mediaTitle: '视频音频',
+  mediaNoAddress: '无法解析这个文件的位置。',
+  mediaPlayFailed: '浏览器无法播放这个文件，可以下载后用本机播放器打开。',
+  download: '下载文件',
 } as const
 
 /** English. */
@@ -89,6 +93,10 @@ export const en = {
   createLabel: 'Choose folder…',
   createBusy: 'Choosing…',
   createTitle: 'Pick a folder with the system dialog, then create and open that workspace (DSH desktop client only)',
+  mediaTitle: 'Video and audio',
+  mediaNoAddress: 'Could not resolve this file location.',
+  mediaPlayFailed: 'The browser cannot play this file; download it and open it locally.',
+  download: 'Download',
 } as const
 
 /** Locale namespace owned by this plugin. */

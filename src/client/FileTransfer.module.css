@@ -1,0 +1,65 @@
+/*
+ * 远程入口的文件播放与下载控件。字号走共享四档变量（tokens.module.css，
+ * 同一 bundle 一起注入），颜色只引用宿主 token + CSS 系统色兜底。
+ */
+
+/* 媒体容器：占满预览正文区，播放器居中。下载按钮在预览工具栏里，不在正文。 */
+.media {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  width: 100%;
+  height: 100%;
+  box-sizing: border-box;
+  padding: 16px;
+}
+
+.player {
+  max-width: 100%;
+  max-height: 100%;
+  border-radius: var(--dsw-radius-sm, 6px);
+  background: color-mix(in srgb, CanvasText 88%, transparent);
+}
+
+.media[data-remote-media='audio'] .player {
+  width: min(520px, 100%);
+  background: transparent;
+}
+
+/* 预览工具栏里的下载按钮：24×24 图标位，与宿主那排 tool 按钮同尺寸。 */
+.toolButton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--dsw-radius-sm, 6px);
+  background: transparent;
+  color: var(--dsw-alias-label-secondary, GrayText);
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.toolButton:hover {
+  background: var(--dsw-alias-interactive-bg-hover, color-mix(in srgb, CanvasText 8%, transparent));
+  color: var(--dsw-alias-label-primary, CanvasText);
+}
+
+.status {
+  margin: 0;
+  color: var(--dsw-alias-label-secondary, GrayText);
+  font-size: var(--dsrw-fs-13, 13px);
+  line-height: 20px;
+  text-align: center;
+}
+
+/* 播放失败时显示的状态码/错误原文：技术信息，等宽、更小一档。 */
+.statusCode {
+  font-family: var(--dsw-font-mono, ui-monospace, monospace);
+  font-size: var(--dsrw-fs-12, 12px);
+  word-break: break-all;
+}

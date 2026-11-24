@@ -84,8 +84,11 @@ test('开关关闭时不监听，但仍注册设置 API', async () => {
     version: 1, enabled: false, hosts: ['127.0.0.1'], port, sessionDays: 30, publicUrl: '', auth: AUTH,
   }, port)
   try {
-    assert.equal(app.routes.length, 1, '设置 API 路由必须注册')
-    assert.equal(app.routes[0].path, '/remote-web-ui/api')
+    assert.deepEqual(
+      app.routes.map(route => route.path).sort(),
+      ['/remote-web-ui/api', '/remote-web-ui/file'],
+      '设置 API 与文件流两条路由都必须注册',
+    )
     assert.equal(app.health, undefined, '开关关闭时端口不能监听')
   } finally {
     app.dispose()
@@ -100,6 +103,32 @@ test('开关打开且有密码时 apply 后起监听', async () => {
   try {
     assert.ok(app.health !== undefined, '监听器必须在 apply 后开始监听')
     assert.deepEqual(await app.health.json(), { ok: true, hasPassword: true })
+  } finally {
+    app.dispose()
+  }
+})
+
+test('文件流路由同样先过宿主准入，被拒时回 401', async () => {
+  const port = await freePort()
+  const app = await boot({
+    version: 1, enabled: false, hosts: ['127.0.0.1'], port, sessionDays: 30, publicUrl: '', auth: AUTH,
+  }, port, {
+    admit() { return { rejection: 401 } },
+    requestRejection() { return undefined },
+    authenticatedUrl(p) { return `http://127.0.0.1:${String(p)}/?token=fake` },
+  })
+  try {
+    const route = app.routes.find(entry => entry.path === '/remote-web-ui/file')
+    assert.ok(route, '文件流路由必须已注册')
+    const response = {
+      statusCode: undefined,
+      body: undefined,
+      writeHead(status) { this.statusCode = status },
+      end(body) { this.body = body },
+    }
+    route.handler({ url: '/remote-web-ui/file?session=s&path=a.mp4', method: 'GET', headers: {} }, response)
+    assert.equal(response.statusCode, 401)
+    assert.match(response.body, /unauthorized/)
   } finally {
     app.dispose()
   }

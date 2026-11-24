@@ -31,6 +31,11 @@ export interface ApiMount {
    * 404 so a stale or hand-made request cannot pop a dialog on the host).
    */
   readonly nativePick: boolean
+  /**
+   * Which mount answered. The page reads it from `/state` and uses it to decide
+   * whether it is the remote entry: the download control belongs there only.
+   */
+  readonly entry: 'host' | 'remote'
   /** Chooser implementation; tests replace it. */
   readonly pickDirectory?: () => Promise<NativePickResult>
 }
@@ -170,6 +175,8 @@ function accessAddresses(status: RemoteStatus): AccessAddress[] {
 /** View model the settings page renders. */
 export interface StateView {
   readonly status: RemoteStatus
+  /** Which mount answered: the remote entry is the only one that offers downloads. */
+  readonly entry: 'host' | 'remote'
   /** Loopback entrance, always reachable on this machine. */
   readonly localUrl: string
   /** Advertised external entrance; empty until configured. */
@@ -180,11 +187,16 @@ export interface StateView {
   readonly availableHosts: readonly HostOption[]
 }
 
-/** Build the current view for the settings page. */
-export function stateView(server: RemoteAccessServer): StateView {
+/**
+ * Build the current view for the settings page.
+ * @param server - the listener whose state is read.
+ * @param entry - the mount answering this request.
+ */
+export function stateView(server: RemoteAccessServer, entry: 'host' | 'remote'): StateView {
   const status = server.status()
   return {
     status,
+    entry,
     localUrl: `http://127.0.0.1:${String(status.port)}`,
     publicUrl: status.publicUrl,
     addresses: accessAddresses(status),
@@ -197,18 +209,19 @@ export function stateView(server: RemoteAccessServer): StateView {
  * @param server - the listener whose state is being read or changed.
  * @param request - the incoming request.
  * @param response - the response to own.
+ * @param mount - which mount is answering (native picker and entry identity).
  */
 export async function handleApi(
   server: RemoteAccessServer,
   request: IncomingMessage,
   response: ServerResponse,
-  mount: ApiMount = { nativePick: false },
+  mount: ApiMount = { nativePick: false, entry: 'remote' },
 ): Promise<void> {
   const url = new URL(request.url ?? '/', 'http://127.0.0.1')
   const path = url.pathname.slice(API_PREFIX.length) || '/'
   try {
     if (request.method === 'GET' && path === '/state') {
-      writeJson(response, 200, stateView(server))
+      writeJson(response, 200, stateView(server, mount.entry))
       return
     }
     if (request.method === 'POST' && path === '/config') {
@@ -222,7 +235,7 @@ export async function handleApi(
         publicUrl: asString(body.publicUrl),
       })
       if (!result.ok) writeJson(response, 400, { ok: false, error: result.error })
-      else writeJson(response, 200, { ok: true, ...stateView(server) })
+      else writeJson(response, 200, { ok: true, ...stateView(server, mount.entry) })
       return
     }
     if (request.method === 'POST' && path === '/password') {
@@ -230,7 +243,7 @@ export async function handleApi(
       const body = await readJson(request)
       const result = await server.setPassword(asString(body.next) ?? '')
       if (!result.ok) writeJson(response, 400, { ok: false, error: result.error })
-      else writeJson(response, 200, { ok: true, ...stateView(server) })
+      else writeJson(response, 200, { ok: true, ...stateView(server, mount.entry) })
       return
     }
     if (request.method === 'POST' && path === '/pick-directory') {

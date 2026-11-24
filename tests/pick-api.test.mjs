@@ -65,3 +65,22 @@ test('非 JSON 请求体被拒（掐掉简单跨站提交）', async () => {
   await handleApi(SERVER, requestOf({ type: 'text/plain' }), response, { nativePick: true })
   assert.equal(response.out.status, 415)
 })
+
+test('state 面报告挂载入口：页面据此只在公开入口给下载按钮', async () => {
+  const status = {
+    listening: false, enabled: false, hosts: ['127.0.0.1'], port: 39321,
+    error: undefined, hasPassword: true, sessionDays: 30, publicUrl: '',
+  }
+  const server = { status: () => status }
+  for (const entry of ['host', 'remote']) {
+    const response = responseOf()
+    await handleApi(
+      server,
+      { method: 'GET', url: '/remote-web-ui/api/state', headers: {} },
+      response,
+      { nativePick: entry === 'host', entry },
+    )
+    assert.equal(response.out.status, 200)
+    assert.equal(JSON.parse(response.out.body).entry, entry)
+  }
+})

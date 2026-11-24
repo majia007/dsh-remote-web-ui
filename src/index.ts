@@ -19,7 +19,9 @@ import { join } from 'node:path'
 import { API_PREFIX, handleApi, writeJson } from './host/api.ts'
 import { admissionStatus } from './host/connection-fence.ts'
 import { installBrowseDirectoryPicker } from './host/directory-picker.ts'
+import { handleFileRequest, type FileSource } from './host/file-route.ts'
 import { RemoteAccessServer } from './host/server.ts'
+import { FILE_PREFIX } from './shared.ts'
 
 /** 拒绝状态到响应体错误码的映射。 */
 function rejectionLabel(rejection: number): string {
@@ -47,9 +49,77 @@ export function apply(ctx: Context): void {
   log('apply entered')
   ctx.inject(['webServer', 'connection'], (scoped) => {
     log('services resolved')
+    // 文件流依赖的可用性：宿主服务名或方法面随版本变化时，这行日志是远程
+    // 播放/下载失效的唯一现场证据（Host stdout 归 Electron，看不到）。
+    // 只点缺失项，不打印形状——排障看「哪个方法没了」就够。
+    const available = (value: unknown, keys: readonly string[]): string => {
+      if (value === undefined) return 'missing'
+      const record = value as Record<string, unknown>
+      const absent = keys.filter(key => typeof record[key] === 'undefined')
+      return absent.length === 0 ? 'ok' : `missing:${absent.join(',')}`
+    }
+    log(`file stream: deps workspaceFiles ${available(scoped.get('workspaceFiles'), ['stat'])}`
+      + ` | fs ${available(scoped.get('fs'), ['resolve', 'stat', 'readByteRange'])}`
+      + ` | sessions ${available(scoped.get('sessions'), ['get'])}`
+      + ` | sandboxPolicy ${available(scoped.get('sandboxPolicy'), ['resolve'])}`)
+    /**
+     * Resolve a Session's workspace root the way the host's own file scope does.
+     *
+     * `scopeOf` is a plain instance method and the service this plugin sees only
+     * carries the `@Remote` half (`stat` is there, `scopeOf` is not —真机日志
+     * `scopeOf:undefined stat:function`), so the scope is built here: a live
+     * Session resolves through the sandbox policy, anything else falls back to
+     * the deployment root. A wrong root can only produce a 404, never a write.
+     */
+    const workspaceRootOf = (sessionId: string): string | undefined => {
+      const sessions = scoped.get('sessions') as { get(id: string): unknown } | undefined
+      const policy = scoped.get('sandboxPolicy') as
+        { resolve(input: { session: unknown }): { workspaceRoot: string }; workspaceRoot: string } | undefined
+      if (policy === undefined) return undefined
+      const live = sessions?.get(sessionId)
+      if (live !== undefined) return policy.resolve({ session: live }).workspaceRoot
+      return policy.workspaceRoot
+    }
+    // 文件读取依赖宿主的 workspaceFiles / fs 两个服务。它们不写进上面的
+    // inject 名单：本插件的设置页与监听器不能因为某个文件服务缺失就整体
+    // 失效，所以这里惰性取，取不到时下载路由回 404（日志点名原因）。
+    const openFile = async (sessionId: string, path: string, signal: AbortSignal): Promise<FileSource | undefined> => {
+      const workspaceFiles = scoped.get('workspaceFiles') as import('@deepseek-ai/cordis').WorkspaceFilesLike | undefined
+      const fs = scoped.get('fs') as import('@deepseek-ai/cordis').FsLike | undefined
+      if (workspaceFiles === undefined || fs === undefined) {
+        log('file stream: host workspaceFiles/fs services are not available')
+        return undefined
+      }
+      const workspaceRoot = workspaceRootOf(sessionId)
+      if (workspaceRoot === undefined) {
+        log(`file stream: no workspace root for session ${sessionId}`)
+        return undefined
+      }
+      try {
+        // The workspace stat is the gate: it resolves the path (absolute or
+        // workspace-relative) and refuses anything that is not a regular file.
+        const stat = await workspaceFiles.stat({ sessionId, workspaceRoot }, path, signal)
+        const target = await fs.resolve(stat.absolutePath, { signal })
+        const info = await fs.stat(target, signal)
+        const size = info?.size ?? stat.bytes
+        if (info === undefined || info.type !== 'file' || size === undefined) return undefined
+        return {
+          size,
+          read: (offset, length, readSignal) => fs.readByteRange(target, { offset, length }, readSignal),
+        }
+      } catch (error) {
+        log(`file stream: ${path}: ${error instanceof Error ? error.message : String(error)}`)
+        return undefined
+      }
+    }
+    const files = async (request: import('node:http').IncomingMessage, response: import('node:http').ServerResponse): Promise<void> => {
+      await handleFileRequest({ open: openFile, log }, request, response)
+    }
+
     const server = new RemoteAccessServer({
       internalPort: () => scoped.webServer.port,
       authenticatedUrl: port => scoped.connection.authenticatedUrl(`http://127.0.0.1:${String(port)}/`),
+      files,
       log,
     })
 
@@ -68,10 +138,28 @@ export function apply(ctx: Context): void {
             writeJson(response, rejection, { error: rejectionLabel(rejection) })
             return
           }
-          await handleApi(server, request, response, { nativePick: true })
+          await handleApi(server, request, response, { nativePick: true, entry: 'host' })
         })()
       },
     }), 'remote-web-ui: settings API')
+
+    // 同一条文件流也挂在本机 DSH 的 webServer 上：本机浏览器打开的页面
+    // 用同一份相对路径播放/下载，不需要区分「这段代码跑在哪个入口」。
+    // 远程入口那一份在监听器里（插件会话认证），这里过 connection 栅栏。
+    scoped.effect(() => scoped.webServer.register({
+      kind: 'prefix',
+      path: FILE_PREFIX,
+      handler: (request, response) => {
+        void (async () => {
+          const rejection = admissionStatus(scoped.connection, request)
+          if (rejection !== undefined) {
+            writeJson(response, rejection, { error: rejectionLabel(rejection) })
+            return
+          }
+          await files(request, response)
+        })()
+      },
+    }), 'remote-web-ui: file stream')
 
     scoped.effect(() => () => { void server.stop() }, 'remote-web-ui: listener')
 

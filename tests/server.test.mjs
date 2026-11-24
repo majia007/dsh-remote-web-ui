@@ -207,6 +207,33 @@ test('未登录时外部入口不提供设置 API', async () => {
   }
 })
 
+test('文件流路由要求插件会话，且从不转发给上游', async () => {
+  const app = await boot()
+  try {
+    const anonymous = await fetch(`${app.base}/remote-web-ui/file?session=s&path=a.mp4`, { redirect: 'manual' })
+    // 媒体元素不会跟随 HTML 登录页，所以这里必须是 401 而不是 302。
+    assert.equal(anonymous.status, 401)
+    assert.equal(app.seen.length, 0, '文件路由不能落到上游 DSH')
+
+    const login = await fetch(`${app.base}/__remote/login`, {
+      method: 'POST',
+      redirect: 'manual',
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ password: 'correct-password' }),
+    })
+    const session = sessionCookie(login)
+    // 这个 fake server 没装 files 处理器：登录后应是 404，而不是把路径代理出去。
+    const authed = await fetch(`${app.base}/remote-web-ui/file?session=s&path=a.mp4`, {
+      redirect: 'manual',
+      headers: { cookie: session },
+    })
+    assert.equal(authed.status, 404)
+    assert.equal(app.seen.length, 0)
+  } finally {
+    await app.dispose()
+  }
+})
+
 test('登录后可从外部入口读取与修改设置', async () => {
   const app = await boot()
   try {

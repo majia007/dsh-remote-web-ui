@@ -18,7 +18,7 @@
  *   registered`（2026-11-12 真机：启用失败，1 entry did not activate），所以这里
  *   先把 auto 行的 fiber 停掉（它的 effect 会连带卸载 native 后端与表面），
  *   再 create browse 两行。页面里已经装载的 native client entry 不会因此卸载，
- *   需刷新/重启页面才看得到新对话框；Host 侧行为是立即正确的。
+ *   需重启桌面才看得到新对话框；Host 侧行为是立即正确的。
  */
 import type { Context } from '@deepseek-ai/cordis'
 

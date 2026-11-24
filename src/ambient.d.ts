@@ -36,6 +36,70 @@ declare module '@deepseek-ai/cordis' {
     authenticatedUrl(baseUrl: string): string
   }
 
+  /** 会话工作区作用域（packages/api/workspace-files 的 WorkspaceFileScope）。 */
+  export interface WorkspaceScopeLike {
+    readonly sessionId: string
+    readonly workspaceRoot: string
+  }
+
+  /** 一次工作区文件 stat 的结果（只取本插件用到的字段）。 */
+  export interface WorkspaceFileStatLike {
+    /** 后端执行世界里的绝对路径。 */
+    readonly absolutePath: string
+    readonly version: string
+    /** 普通文件大小；非普通文件缺省。 */
+    readonly bytes?: number
+  }
+
+  /**
+   * `workspaceFiles` 服务的消费面（packages/api/workspace-files/src/index.ts）。
+   *
+   * ⚠️ 插件上下文里拿到的是 **Remote 方法面**：`@Remote` 的 `stat` / `readBytes`
+   * 在，普通实例方法 `scopeOf` 被剥掉（真机日志：`scopeOf:undefined stat:function`）。
+   * 所以作用域由本插件自己拼（`sessions.get` + `sandboxPolicy.resolve`）。
+   * 读取仍走 `fs.readByteRange`：这条服务没有流式入口，整文件读取受宿主
+   * `maxFileBytes` 上限，下载/播放不能用它。
+   */
+  export interface WorkspaceFilesLike {
+    stat(scope: WorkspaceScopeLike, path: string, signal: AbortSignal): Promise<WorkspaceFileStatLike>
+  }
+
+  /** 后端文件句柄（packages/fs/fs/src/types.ts 的 FsTarget）。 */
+  export interface FsTargetLike {
+    readonly targetKey: unknown
+    readonly displayPath: string
+  }
+
+  /** 文件元数据（packages/fs/fs/src/types.ts 的 FsInfo）。 */
+  export interface FsInfoLike {
+    readonly type: string
+    readonly size?: number
+    readonly version?: string
+  }
+
+  /** `fs` 服务的消费面（packages/fs/fs/src/index.ts）。 */
+  export interface FsLike {
+    resolve(path: string, options?: { cwd?: string; signal?: AbortSignal }): Promise<FsTargetLike>
+    stat(target: FsTargetLike, signal?: AbortSignal): Promise<FsInfoLike | undefined>
+    readByteRange(target: FsTargetLike, range: { offset: number; length: number }, signal?: AbortSignal): Promise<Uint8Array>
+  }
+
+  /** 文档渲染器定义（packages/client/ui-sidebar-documentpreview 的公开面）。 */
+  export interface DocumentPreviewDefinitionLike {
+    readonly id: string
+    readonly extensions: readonly string[]
+    readonly binaryExtensions?: readonly string[]
+    readonly priority?: 'builtin' | 'extension'
+    readonly title: () => string
+    readonly loading: 'text-pages' | 'bytes-complete' | 'renderer'
+    readonly wrap?: boolean
+  }
+
+  /** `documentPreviews` 服务（宿主 client 半边 `ctx.reflect.provide` 提供）。 */
+  export interface DocumentPreviewsLike {
+    register(definition: DocumentPreviewDefinitionLike): () => void
+  }
+
   export interface Context {
     effect(execute: () => Disposable | Iterable<Disposable> | void, label?: string): Disposable
     get(name: string): unknown
@@ -44,6 +108,8 @@ declare module '@deepseek-ai/cordis' {
     locale: import('@deepseek-ai/dsh-client-locale/client').LocaleRuntime
     webServer: WebServerLike
     connection: ConnectionLike
+    /** 只有页面里有宿主文档预览插件时才提供。 */
+    documentPreviews?: DocumentPreviewsLike
   }
 }
 
@@ -55,6 +121,8 @@ declare module '@deepseek-ai/dsh-client-ui-slots' {
     register(options: {
       name: string
       id?: string
+      /** keyed 槽的条目键（文档预览按实现 id 分派）。 */
+      key?: string
       order?: number
       label?: SlotLabel
       locale?: string

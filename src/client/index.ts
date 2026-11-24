@@ -12,11 +12,13 @@
  * custom `dsh-app://` scheme, while every browser (remote entry or local) is
  * http/https — the page's own protocol is the exact signal.
  */
-// 共享字号变量块(生成文件,勿手改):两张样式表的 --dsrw-fs-* 由它提供(注入序见 preset 的 CSS_SHEET_ORDER)。
+// 共享字号变量块(生成文件,勿手改):三张样式表的 --dsrw-fs-* 由它提供(注入序见 preset 的 CSS_SHEET_ORDER)。
 import './tokens.module.css'
-import type { Context } from '@deepseek-ai/cordis'
-import { API_PREFIX } from '../shared.ts'
+import type { Context, DocumentPreviewsLike } from '@deepseek-ai/cordis'
+import { API_PREFIX, AUDIO_EXTENSIONS, VIDEO_EXTENSIONS } from '../shared.ts'
 import { CreateWorkspaceEntry } from './CreateWorkspace.tsx'
+import { DownloadAction } from './DownloadAction.tsx'
+import { MediaPreview } from './MediaPreview.tsx'
 import { RemoteAccessNavIcon } from './SectionIcon.tsx'
 import { createApi, RemoteAccessSection } from './SettingsTab.tsx'
 import { en, LOCALE_NS, zh } from './locales.ts'
@@ -74,8 +76,22 @@ export function apply(ctx: Context): void {
     id: 'remote-web-ui',
   }, RemoteAccessNavIcon))
 
-  if (!inDesktopClient()) return
+  // 视频/音频预览：桌面壳与浏览器都注册。数据源是插件自己的流路由（分块
+  // Range），所以既不受宿主整文件读取上限约束，也不把媒体整份读进内存。
+  // 桌面壳的根相对路径会被转发到 Host（实测 <video> 能加载元数据：时长 5.04s）。
+  applyMediaPreview(ctx, t)
 
+  if (!inDesktopClient()) {
+    // 下载入口只给插件的公开入口：那是唯一缺「把文件拿到手」这条路的地方。
+    // 本机桌面与本机浏览器都有宿主的打开方式，不加这一枚按钮。
+    // 探测是异步的：插件可能在这期间卸载，卸载后不能再往已失效的 ctx 上注册槽位。
+    let disposed = false
+    ctx.effect(() => () => { disposed = true }, 'remote-web-ui: download probe')
+    void detectRemoteEntry().then((remote) => {
+      if (remote && !disposed) applyDownload(ctx, t)
+    })
+    return
+  }
   // 桌面客户端专用：系统目录框开在 Host 屏幕上。workspaces / uiWorkspace
   // 由 ui-workspace 的 client 半边提供服务，到达顺序不保证，所以用
   // ctx.inject 等待而不是直接 ctx.get。
@@ -115,4 +131,98 @@ export function apply(ctx: Context): void {
       inject: () => ({ t, pick }),
     }, CreateWorkspaceEntry))
   })
+}
+
+/** The media body's implementation id: the definition id and its keyed slot entry key. */
+const MEDIA_BODY_ID = '@jia-tools/dsh-remote-web-ui/media'
+
+/**
+ * Video and audio previews, registered on every page including the desktop shell.
+ *
+ * A `documentPreviews` implementation for the suffixes the host preview refuses:
+ * external implementations outrank built-ins, and a matching implementation also
+ * retires the host's `unviewable` empty state for those suffixes, so the player
+ * replaces that dead end instead of sitting beside it.
+ *
+ * `loading: 'renderer'` is what keeps the host out of the read. A body that owns
+ * its source can point a media element at the streaming route, where the host's
+ * complete-byte read would cap the file and buffer it whole — which is also why
+ * this needs no `maxFileBytes` change to play a file of any size.
+ *
+ * `documentPreviews` arrives late (the host's preview plugin provides it), so
+ * the implementation waits for it with `ctx.inject` rather than listing it in
+ * the entry's own `inject`: a service that never arrives must not fail
+ * activation, which on the desktop shell rewrites the profile.
+ * @param ctx - client plugin context.
+ * @param t - namespace-bound translate.
+ */
+function applyMediaPreview(
+  ctx: Context,
+  t: (key: string, params?: Record<string, unknown>) => string,
+): void {
+  ctx.inject(['documentPreviews'], (scoped) => {
+    const previews = scoped.get('documentPreviews') as DocumentPreviewsLike | undefined
+    if (previews === undefined) return
+    const extensions = [...VIDEO_EXTENSIONS, ...AUDIO_EXTENSIONS]
+    scoped.effect(() => previews.register({
+      id: MEDIA_BODY_ID,
+      extensions,
+      // These bytes are never readable text, so the plain-text fallback is not
+      // offered: declaring them binary drops it from the viewer choices.
+      binaryExtensions: extensions,
+      priority: 'extension',
+      title: () => t('mediaTitle'),
+      loading: 'renderer',
+      wrap: false,
+    }), 'remote-web-ui: media previews')
+    scoped.slots.inject('sidebar.right.tab.document', () => scoped.slots.register({
+      name: 'sidebar.right.tab.document',
+      key: MEDIA_BODY_ID,
+      locale: LOCALE_NS,
+      inject: () => ({ t }),
+    }, MediaPreview))
+  })
+}
+
+/**
+ * The download control, in the preview's toolbar, on the plugin's own entry only.
+ *
+ * The toolbar is rendered for every file the preview opens — including one it
+ * cannot render — so one control covers archives, executables, oversized
+ * documents, and media alike. It stays off the desktop shell and off the host's
+ * own loopback page: both already have the host's exits.
+ * @param ctx - client plugin context.
+ * @param t - namespace-bound translate.
+ */
+function applyDownload(
+  ctx: Context,
+  t: (key: string, params?: Record<string, unknown>) => string,
+): void {
+  ctx.slots.inject('sidebar.right.tab.document.actions', () => ctx.slots.register({
+    name: 'sidebar.right.tab.document.actions',
+    id: 'remote-web-ui-download',
+    locale: LOCALE_NS,
+    inject: () => ({ t }),
+  }, DownloadAction))
+}
+
+/**
+ * Whether this page came from the plugin's own listener.
+ *
+ * The same `/state` route is mounted twice, and only the listener mount answers
+ * `entry: 'remote'` — a page loaded from the host's loopback port can tell the
+ * two apart with nothing but a same-origin request. A failed probe means "not
+ * the remote entry": the download control is an addition, never the reason a
+ * page stops working.
+ * @returns true when this page is served by the plugin entry.
+ */
+async function detectRemoteEntry(): Promise<boolean> {
+  try {
+    const response = await fetch(`${API_PREFIX}/state`, { cache: 'no-store', credentials: 'same-origin' })
+    if (!response.ok) return false
+    const body = await response.json() as { entry?: unknown }
+    return body.entry === 'remote'
+  } catch {
+    return false
+  }
 }

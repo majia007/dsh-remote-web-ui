@@ -11,6 +11,7 @@ import http from 'node:http'
 import type { Duplex } from 'node:stream'
 import { createSecret, hashPassword, LoginThrottle, signSession, verifyPassword, verifySession } from './auth.ts'
 import { API_PREFIX, handleApi } from './api.ts'
+import { FILE_PREFIX } from '../shared.ts'
 import { renderLoginPage } from './login-page.ts'
 import { forwardHttp, forwardUpgrade, type ProxyTarget } from './proxy.ts'
 import { normalizeState, readState, writeState, type RemoteAccessState } from './state.ts'
@@ -31,6 +32,14 @@ export interface RemoteServerOptions {
   internalPort(): number | undefined
   /** Authenticated launch URL for one loopback port. */
   authenticatedUrl(port: number): string
+  /**
+   * File stream served on this listener after the plugin session check.
+   *
+   * Absent when the Host half could not assemble it (the file services were
+   * not available), in which case the route answers 404 instead of proxying a
+   * path the host does not serve.
+   */
+  files?(request: http.IncomingMessage, response: http.ServerResponse): Promise<void>
   /** Diagnostic sink; never receives form values. */
   log(message: string): void
 }
@@ -312,7 +321,26 @@ export class RemoteAccessServer {
           this.text(response, 401, 'unauthorized')
           return
         }
-        await handleApi(this, request, response, { nativePick: false })
+        await handleApi(this, request, response, { nativePick: false, entry: 'remote' })
+        return
+      }
+      if (url.pathname === FILE_PREFIX || url.pathname.startsWith(`${FILE_PREFIX}/`)) {
+        // Same rule as the settings API: handled here, never proxied. The file
+        // stream is only legitimately reached from a page this plugin served,
+        // so a missing plugin session is a 401 rather than a login redirect —
+        // a media element cannot follow a redirect to an HTML page.
+        if (!this.authenticated(request)) {
+          // 媒体元素跟随不了登录页，所以这里只回 401；日志是「远程播放失败」
+          // 唯一的现场证据——只记有无 cookie，不记它的值。
+          this.options.log(`file stream: unauthorized ${request.method ?? ''} ${url.pathname}${url.search} cookie=${request.headers.cookie === undefined ? 'none' : 'present'}`)
+          this.text(response, 401, 'unauthorized')
+          return
+        }
+        if (this.options.files === undefined) {
+          this.text(response, 404, 'not found')
+          return
+        }
+        await this.options.files(request, response)
         return
       }
       if (url.pathname === LOGIN_PATH) {
