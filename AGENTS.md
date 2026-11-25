@@ -144,7 +144,7 @@ browse 的浏览与新建都在页面里，读写的仍是 **Host 文件系统**
 
 **侧栏不放这个入口**：工作区标题行右侧（搜索/视图/加号那一排）是宿主 `WorkspaceBrowser` 的内部按钮组，`sidebar.workspaces` 的子槽只有 directoryFlow 与 session 行，没有 header action；要进那一排只能替换整个 `sidebar.workspaces` 组件（复刻 1400 行，且与 dsh-workspace-sidebar 的替换冲突），不做。侧栏的「添加工作区」用宿主自带加号即可（browse，两端可用）。
 
-hero 行的位置靠 CSS 配合：宿主把插件选项包进 `.heroOptions`（`margin-left:auto` 推到行尾），盒内的 `order` 出不了盒，所以本包把该 div 摊平成 `display: contents`（它无边框/内距/底色，gap 与行同为 2px），再用 `[data-slot=…]` 锚点给三组排 `order`：工作区 chip（宿主默认 0）→ 本入口（1）→ 模式选择器（2）→ 同槽其它插件选项（3）。副作用只此一条：同槽其它条目落到模式选择器之后——宿主里 agentPreset 本就渲染在 heroOptions 之前，这个相对顺序与宿主一致，条目之间的先后不变。
+hero 行的位置靠 CSS 配合，**行级排布由本插件独占**（跨插件契约，见根 `_docs/slot-mount-points.md` 的「hero 行 order 契约」）：宿主把插件选项包进 `.heroOptions`（`margin-left:auto` 推到行尾），盒内的 `order` 出不了盒，所以本包把该 div 摊平成 `display: contents`（无边框/内距/底色，gap 与行同为 2px），子项直接参与行内 flex；随后只定三个区号：工作区 chip（宿主默认 0）→ 本入口（10，`.wrap.wrap` 双类名压过默认）→ 模式选择器（20）→ 同槽其它插件选项（默认 30，块内先后由槽位 order 决定）。**不要在这里逐个分类别人的条目**（不写 `:not(...)`）：其它插件要换区，只在自己的根元素上用「双类名 + 预留区号」覆盖（前置 10–19、后置 30–39；负区 −10 是工作区 chip 左侧，目前由工作组 chip 占用）。owner 不在时选项回到宿主默认位置，不要求别人写兜底。
 
 **只在 DSH 桌面客户端里注册**：系统目录框开在 Host 屏幕上，浏览器（含远程入口）里不出现这个入口。
 
@@ -211,9 +211,9 @@ body {
 > 正解：browse 两行不写进 patch，由 `src/host/directory-picker.ts` 在 apply 里「先停 auto 的 fiber，再 create」；patch 只保留 `- id: directory-picker` + `disabled: true` 供冷启动。改动后要重新启用/重启验证。
 
 > ⚠️ **挪动 hero 行的位置会把同槽其它插件的条目一起带走**
-> 症状：入口做成「紧贴工作区 chip」时，同槽其它插件条目（`@jia-tools/dsh-session-context-config`，`order: 20`）跟着前移，页面顺序变成「工作区 chip → 本入口 → 档位 chip → 模式选择器」；要求是「工作区 chip → 本入口 → 模式选择器 → 档位 chip」。
+> 症状：入口做成「紧贴工作区 chip」时，同槽其它插件条目跟着前移/后移，页面顺序变成「工作区 chip → 本入口 → 档位 chip → 模式选择器」。
 > 根因：宿主把 `conversation.hero.options` 包在 `.heroOptions` 盒子里（`margin-left:auto` 推到行尾），盒内条目的 `order` 出不了盒；「`margin-left:0` + 把 agentPreset 推到 `order:1`」会让整个盒子先于模式选择器，盒内所有条目一起前移。
-> 正解：`display:contents` 摊平该 div（它没有自己的视觉，gap 与行同为 2px），子项直接参与行内 flex 排布，再按 `[data-slot]` 锚点分三段排 `order`，见「本机专用入口」。
+> 正解：`display:contents` 摊平该 div（无自身视觉，gap 与行同为 2px），子项直接参与行内 flex；然后按区号契约排：本入口 `order:10`（`.wrap.wrap` 双类名自例外），模式选择器 `20`，其余插件条目**一律默认 `30`**、块内由槽位 order 排——不再用 `:not(...)` 分类别人的条目（多个插件互相覆盖就是从这里开始的）。见「本机专用入口」与根 `_docs/slot-mount-points.md` 的「hero 行 order 契约」。
 
 > ⚠️ **媒体元素不会跟随登录跳转：文件流未登录必须回 401**
 > 症状：会话过期后视频/音频只剩空白或「无法播放」，网络面板里是 302 到登录页，错误里没有任何可诊断信息。

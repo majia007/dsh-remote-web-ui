@@ -3,18 +3,25 @@
  * 四档变量（同一 bundle 一起注入），颜色只引用宿主 token + CSS 系统色兜底。
  */
 
-/* 新会话行有四个来源，分属两层容器：工作区 chip 与模式选择器（agentPreset）是
- * .heroWorkspaceRow 的直接子项，插件选项则被宿主包进 .heroOptions（flex +
- * margin-left:auto，推到行尾）。要把本入口排成「chip → 本入口 → 模式选择器 →
- * 其它插件选项」，只能在行这一层比较 order；而 .heroOptions 是一个盒子，盒内
- * 的 order 出不了盒，拉 left 或用 order 排它，都会让盒里同槽的其它条目（当前是
- * 上下文档位的 chip）整块跟着走。
- * 所以把它摊平成 display:contents：该 div 没有自己的视觉（无边框/内距/底色，
- * 唯一的 gap 2px 与行一致），子项自此直接参与行内 flex 排布，再按 order 分三段。
- * 副作用：同槽其它插件的条目落到模式选择器之后——这正是宿主原本的相对顺序
- * （宿主里 agentPreset 本来就渲染在 heroOptions 之前），条目之间的先后不变。 */
+/* 新会话行：宿主把插件选项包进 .heroOptions（flex + margin-left:auto，推到行尾），
+ * 盒内的 order 出不了盒。行级排布归本插件独占（契约见根 _docs/slot-mount-points.md
+ * 的「hero 行 order 契约」）：把它摊平成 display:contents（该 div 无边框/内距/底色，
+ * 唯一的 gap 2px 与行一致），槽内条目自此直接参与行内 flex。这里只定三个区号——
+ *   工作区 chip（宿主默认 0）→ 本入口（10）→ 模式选择器（20）→ 其它插件条目（默认 30）。
+ * 其它插件要换区时只在自己的根元素上用「双类名 + 预留区号（10–19 / 30–39）」覆盖；
+ * 不要在这里逐个分类，也不要写 :not(...) 去碰别人的条目。块内先后由槽位 order 决定
+ * （并列时按注册顺序 = DOM 序），所以同一段里不要指望并列号。 */
 div:has(> [data-slot="conversation.hero.options"]) {
   display: contents;
+}
+
+/* 默认区：所有插件条目落在模式选择器右侧。 */
+[data-slot="conversation.hero.options"] > * {
+  order: 30;
+}
+
+[data-slot="conversation.hero.agentPreset"] > * {
+  order: 20;
 }
 
 .wrap {
@@ -22,15 +29,11 @@ div:has(> [data-slot="conversation.hero.options"]) {
   align-items: center;
   gap: 6px;
   min-width: 0;
-  order: 1;
 }
 
-[data-slot="conversation.hero.agentPreset"] > * {
-  order: 2;
-}
-
-[data-slot="conversation.hero.options"] > :not(.wrap) {
-  order: 3;
+/* 唯一的自例外：双类名压过上面的默认规则（同特异性时胜负取决于样式注入顺序，不可依赖）。 */
+.wrap.wrap {
+  order: 10;
 }
 
 .button {
