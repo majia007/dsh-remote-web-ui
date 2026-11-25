@@ -42,13 +42,14 @@ DSH 的 `/api` 栅栏（`packages/client/connection/src/api-request-trust.ts`）
 
 ## 共享基础设施（vendored 副本）
 
-三份**生成文件**（全仓一份规范源，同步渲染后随包提交；勿手改——同步会覆盖，门禁会失败）：
+四份**生成文件**（全仓一份规范源，同步渲染后随包提交；勿手改——同步会覆盖，门禁会失败）：
 
 | 文件 | 作用 |
 |---|---|
 | `build/preset-kernel.mjs` | 构建 preset 的稳定内核；`build/preset.mjs` 只写本包差异（`CSS_SHEET_ORDER` 等） |
 | `src/host/connection-fence.ts` | connection 准入判定（`admissionStatus`；connection 在 inject 名单里，不需要回退分支） |
 | `src/client/tokens.module.css` | 共享字号变量块，按 `dsrw-` 前缀生成 |
+| `tests/host-schema.mjs` | 宿主 `tools.register` 的 **output schema** 方言镜像（测试侧门禁）；本包没有工具注册断言，随包同步只为与全仓清单一致 |
 
 `tests/shared-vendored.test.mjs` 是配套门禁：头行 `@<sha256>` = 正文（LF 归一）内容哈希；CSS 里禁止 `--dsh-plugin-*` 与裸 `--fs-*` / `--font-boost`；`lib/client.js` 里只允许带 `dsrw-` 前缀的名字。门禁读 `lib/` 产物，`pnpm test` 前先 `pnpm build`。
 
