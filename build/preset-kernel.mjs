@@ -1,4 +1,4 @@
-// generated from _shared/preset/kernel.mjs@7a23f594be8811badd553618ad285897fd38b3e6034918aef143f4aee1a09150 — do not edit
+// generated from _shared/preset/kernel.mjs@5f933282ce339e4eab76a1d7e5290ef854664f20109a6583047ae2843b43a95f — do not edit
 /**
  * 本地构建 preset 的稳定内核(生成文件,勿手改)。
  *
@@ -101,20 +101,27 @@ const CSS_REGISTRY_SPEC = 'dsh-css-registry'
 const CSS_REGISTRY_ID = '\0dsh-css-registry.mjs'
 
 /**
- * 单表即注的注入器模块:import 它的瞬间,若同 tag 的 <style> 不在场就注入一条
- * (tag=包名/<文件名>,attr 与官方预设一致),并 default 导出类名映射。
+ * 单表即注的注入器模块:import 它的瞬间,同 tag 的 <style> 不在场就注入一条
+ * (tag=包名/<文件名>,attr 与官方预设一致),在场则比对文本、不同才改写——
+ * 客户端 bundle 由 HMR 重挂时,旧 <style> 仍在文档里,只判断「在不在」会把新
+ * CSS 整段跳过(实测样式改了不生效),所以这里必须更新 content 而不是去重跳过。
  */
 function perFileStyleModule(fileId, css, classMap) {
   const tagId = `${PKG_NAME}/${basename(fileId)}`
   return [
     `const css = ${JSON.stringify(css)};`,
     `const tagId = ${JSON.stringify(tagId)};`,
-    'if (typeof document !== \'undefined\' && document.querySelector(\'style[data-plugin-css=\' + JSON.stringify(tagId) + \']\') === null) {',
-    '  const tag = document.createElement(\'style\');',
-    `  tag.dataset.plugin = ${JSON.stringify(PKG_NAME)};`,
-    '  tag.dataset.pluginCss = tagId;',
-    '  tag.textContent = css;',
-    '  document.head.appendChild(tag);',
+    'if (typeof document !== \'undefined\') {',
+    '  const existing = document.querySelector(\'style[data-plugin-css="\' + tagId + \'"]\');',
+    '  if (existing === null) {',
+    '    const tag = document.createElement(\'style\');',
+    `    tag.dataset.plugin = ${JSON.stringify(PKG_NAME)};`,
+    '    tag.dataset.pluginCss = tagId;',
+    '    tag.textContent = css;',
+    '    document.head.appendChild(tag);',
+    '  } else if (existing.textContent !== css) {',
+    '    existing.textContent = css;',
+    '  }',
     '}',
     `export default ${JSON.stringify(classMap)};`,
   ].join('\n')
@@ -122,7 +129,8 @@ function perFileStyleModule(fileId, css, classMap) {
 
 /**
  * 定序注册表模块:各 *.module.css 注入器把编译产物登记进来,全部到齐后按
- * CSS_SHEET_ORDER 一次性注入(顺序即视觉契约,见各包 preset 的清单注释)。
+ * CSS_SHEET_ORDER 一次性注入(顺序即视觉契约,见各包 preset 的清单注释);
+ * 同 tag 的 <style> 已存在时同样走「比对文本、不同才改写」,理由同上。
  */
 function registryModule(order) {
   return [
@@ -132,20 +140,23 @@ function registryModule(order) {
     'let flushed = false;',
     'export function register(rel, css) {',
     '  if (typeof document === \'undefined\') return;',
-    '  const tagId = PKG + \'/\' + rel.split(\'/\').pop();',
-    '  if (document.querySelector(\'style[data-plugin-css="\' + tagId + \'"]\') !== null) { flushed = true; return; }',
     '  pending.set(rel, css);',
-    '  if (!flushed && pending.size === ORDER.length) {',
-    '    flushed = true;',
-    '    for (const sheet of ORDER) {',
-    '      const sheetCss = pending.get(sheet);',
-    '      if (sheetCss === undefined) continue;',
-    '      const tag = document.createElement(\'style\');',
-    '      tag.dataset.plugin = PKG;',
-    '      tag.dataset.pluginCss = PKG + \'/\' + sheet.split(\'/\').pop();',
-    '      tag.textContent = sheetCss;',
-    '      document.head.appendChild(tag);',
+    '  if (flushed || pending.size < ORDER.length) return;',
+    '  flushed = true;',
+    '  for (const sheet of ORDER) {',
+    '    const sheetCss = pending.get(sheet);',
+    '    if (sheetCss === undefined) continue;',
+    '    const tagId = PKG + \'/\' + sheet.split(\'/\').pop();',
+    '    const existing = document.querySelector(\'style[data-plugin-css="\' + tagId + \'"]\');',
+    '    if (existing !== null) {',
+    '      if (existing.textContent !== sheetCss) existing.textContent = sheetCss;',
+    '      continue;',
     '    }',
+    '    const tag = document.createElement(\'style\');',
+    '    tag.dataset.plugin = PKG;',
+    '    tag.dataset.pluginCss = tagId;',
+    '    tag.textContent = sheetCss;',
+    '    document.head.appendChild(tag);',
     '  }',
     '}',
   ].join('\n')

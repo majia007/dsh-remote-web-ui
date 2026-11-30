@@ -1,12 +1,14 @@
 /**
  * 生成文件门禁(生成文件,勿手改)。
  *
- * 三道门,对应「同刻同步」的三条不变量:
+ * 四道门,对应「同刻同步」的四条不变量:
  *   1. 头行哈希 = 文件实际内容哈希 —— 手改 vendored 副本立刻失败(规范源在根仓 _shared/,
  *      由 _scripts/sync-shared.mjs 渲染,重跑同步会覆盖任何手改);
  *   2. 样式变量只用本包前缀与宿主 token —— 漏前缀不会崩,只会静默回退设计值(字号不缩放),
  *      这是本方案唯一的陷阱,必须由门禁兜住;
- *   3. 产物里只有带前缀的名字 —— 源码改对了但产物是旧的,同样会静默回退。
+ *   3. 产物里只有带前缀的名字 —— 源码改对了但产物是旧的,同样会静默回退;
+ *   4. 产物里的样式注入器会更新已有 <style> —— 只判断「在不在」时 HMR 重挂后新 CSS
+ *      会被整段跳过(实测改样式不生效),这条门禁盯住注入器的更新分支。
  *
  * 哈希按 LF 归一后计算:Windows 检出可能是 CRLF,按原始字节算会让门禁在换行尾的机器上误报。
  */
@@ -123,5 +125,17 @@ if (SPEC.prefix !== null && SPEC.tokens) {
     assert.equal(bundle.includes('--dsh-plugin-'), false, '产物里仍有已废弃的 --dsh-plugin-*')
     assert.equal(/(?<![\w-])--fs-\d/.test(bundle), false, '产物里仍有裸 --fs-N(会静默回退设计值)')
     assert.equal(bundle.includes('tokens.module.css'), true, '产物里找不到 tokens.module.css 的 style tag')
+  })
+
+  test('产物里的样式注入器按 key 更新已有 <style>', () => {
+    const bundlePath = join(ROOT, 'lib/client.js')
+    assert.ok(existsSync(bundlePath), '缺少 lib/client.js;改 src 后先 pnpm build 再跑本门禁')
+    const bundle = readFileSync(bundlePath, 'utf8')
+    assert.equal(bundle.includes('data-plugin-css'), true, '产物里找不到样式注入 tag 属性')
+    assert.match(
+      bundle,
+      /textContent\s*!==\s*\w+/,
+      '注入器只新建标签、不更新已有标签:同 key 的样式在客户端 HMR 重挂后仍是旧的(改共享内核 _shared/preset/kernel.mjs 后要重跑 sync)',
+    )
   })
 }
