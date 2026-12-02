@@ -143,7 +143,7 @@ browse 的浏览与新建都在页面里，读写的仍是 **Host 文件系统**
 
 除宿主自带的「添加工作区」（browse 交互，两端可用）外，插件自己还挂一个「选择文件夹…」入口：`conversation.hero.options`（session 作用域，主会话工作区行，紧贴工作区 chip），点一下弹 Windows 系统目录框 → 选中目录 → `workspaces.create({ path })` → `uiWorkspace.startSession(workspaceId, { clearPreviousDraft: false })` 切过去。
 
-**侧栏不放这个入口**：工作区标题行右侧（搜索/视图/加号那一排）是宿主 `WorkspaceBrowser` 的内部按钮组，`sidebar.workspaces` 的子槽只有 directoryFlow 与 session 行，没有 header action；要进那一排只能替换整个 `sidebar.workspaces` 组件（复刻整套组件，且与 dsh-workspace-sidebar 的替换冲突），不做。侧栏的「添加工作区」用宿主自带加号即可（browse，两端可用）。
+**侧栏不放这个入口**：工作区标题行右侧（搜索/视图/加号那一排）是宿主 `WorkspaceBrowser` 的内部按钮组，`sidebar.workspaces` 的子槽只有 directoryFlow 与 session 行，没有 header action；要进那一排只能替换整个 `sidebar.workspaces` 组件（复刻整套组件，且与 dsh-workspace-mods 的替换冲突），不做。侧栏的「添加工作区」用宿主自带加号即可（browse，两端可用）。
 
 hero 行的位置靠 CSS 配合，**行级排布由本插件独占**（跨插件契约，内容同步自根仓 `_docs/slot-mount-points.md` 的「hero 行 order 契约」）：宿主把插件选项包进 `.heroOptions`（`margin-left:auto` 推到行尾），盒内的 `order` 出不了盒，所以本包把该 div 摊平成 `display: contents`（无边框/内距/底色，gap 与行同为 2px），子项直接参与行内 flex；随后只定三个区号：工作区 chip（宿主默认 0）→ 本入口（10，`.wrap.wrap` 双类名压过默认）→ 模式选择器（20）→ 同槽其它插件选项（默认 30，块内先后由槽位 order 决定）。**不要在这里逐个分类别人的条目**（不写 `:not(...)`）：其它插件要换区，只在自己的根元素上用「双类名 + 预留区号」覆盖（前置 10–19、后置 30–39；负区 −10 是工作区 chip 左侧，目前由工作组 chip 占用）。owner 不在时选项回到宿主默认位置，不要求别人写兜底。
 
