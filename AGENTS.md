@@ -42,7 +42,7 @@ DSH 的 `/api` 栅栏（`packages/client/connection/src/api-request-trust.ts`）
 
 ## 共享基础设施（vendored 副本）
 
-四份**生成文件**（全仓一份规范源，同步渲染后随包提交；勿手改——同步会覆盖，门禁会失败）：
+五份**生成文件**（全仓一份规范源，同步渲染后随包提交；勿手改——同步会覆盖，门禁会失败）：
 
 | 文件 | 作用 |
 |---|---|
@@ -50,6 +50,7 @@ DSH 的 `/api` 栅栏（`packages/client/connection/src/api-request-trust.ts`）
 | `src/host/connection-fence.ts` | connection 准入判定（`admissionStatus`；connection 在 inject 名单里，不需要回退分支） |
 | `src/client/tokens.module.css` | 共享字号变量块，按 `dsrw-` 前缀生成 |
 | `tests/host-schema.mjs` | 宿主 `tools.register` 的 **output schema** 方言镜像（测试侧门禁）；本包没有工具注册断言，随包同步只为与全仓清单一致 |
+| `scripts/test-reporter-quiet.mjs` | 安静版 test reporter（`pnpm test` 默认挂它，只打失败明细 + 一行汇总） |
 
 `tests/shared-vendored.test.mjs` 是配套门禁：头行 `@<sha256>` = 正文（LF 归一）内容哈希；CSS 里禁止 `--dsh-plugin-*` 与裸 `--fs-*` / `--font-boost`；`lib/client.js` 里只允许带 `dsrw-` 前缀的名字。门禁读 `lib/` 产物，`pnpm test` 前先 `pnpm build`。
 
@@ -61,6 +62,7 @@ pnpm build
 pnpm test
 ```
 
+- 输出收敛：`pnpm build`（tsdown `--logLevel warn`，干净构建零输出、警告与错误照常）与 `pnpm test`（安静 reporter，只打失败明细 + 一行汇总）默认安静；完整日志用 `pnpm run build:verbose` / `pnpm run test:verbose`。
 - 测试分两层：`tests/*.test.mjs` 直读 `src/`（Node 类型擦除）；`tests/apply.test.mjs` 加载 `lib/index.js`，用假 ctx 走完整 `apply → listen → health`。**改 `src/` 后必须先 build 再跑 apply 测试**。
 - ⚠️ **Node 的类型擦除不支持构造函数参数属性**（`constructor(private readonly x: T)`）。测试直读 `src/` 时会抛 `ERR_UNSUPPORTED_TYPESCRIPT_SYNTAX`；类字段一律显式声明并在构造函数里赋值。
 - 产物检查：`lib/client.js` 里不应出现 `require("@deepseek-ai/...")`（模块表外裸 require 会在浏览器抛 `missed the module table`）；`__ModuleLoader__.load` 的 id 必须是包名。

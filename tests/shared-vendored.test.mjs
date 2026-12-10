@@ -37,6 +37,10 @@ const SPEC = {
       "source": "_shared/test/host-schema.mjs"
     },
     {
+      "path": "scripts/test-reporter-quiet.mjs",
+      "source": "_shared/test/quiet-reporter.mjs"
+    },
+    {
       "path": "src/host/connection-fence.ts",
       "source": "_shared/fence/connection-fence.ts"
     },

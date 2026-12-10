@@ -58,10 +58,12 @@
   },
   "scripts": {
     "build": "node build/build.mjs",
+    "build:verbose": "node build/build.mjs --verbose",
     "prepack": "node build/build.mjs",
     "prepare": "node build/build.mjs",
     "typecheck": "tsc --noEmit",
-    "test": "node --test --test-force-exit \"tests/**/*.test.mjs\""
+    "test": "node --test --test-force-exit --test-reporter=./scripts/test-reporter-quiet.mjs \"tests/**/*.test.mjs\"",
+    "test:verbose": "node --test --test-force-exit \"tests/**/*.test.mjs\""
   },
   "files": [
     "lib",
