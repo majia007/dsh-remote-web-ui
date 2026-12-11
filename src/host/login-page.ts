@@ -24,7 +24,7 @@ export function renderLoginPage(options: { error?: string; configured: boolean; 
     : `<p class="error" role="alert">${escapeHtml(options.error)}</p>`
   const setup = options.configured
     ? ''
-    : '<p class="setup" role="status">尚未设置访问密码。请先在 DSH 设置 → 插件 → 远程访问 中设置密码。</p>'
+    : '<p class="setup" role="status">尚未设置访问密码。请先在 DSH 设置 → 远程访问 中设置密码。</p>'
   const next = options.next === undefined ? '' : `<input type="hidden" name="next" value="${escapeHtml(options.next)}">`
   return `<!doctype html>
 <html lang="zh-CN">

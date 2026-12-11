@@ -2,9 +2,9 @@
  * 本机专用入口：用 Windows 系统目录框选一个 Host 目录，创建并切换到该工作区。
  *
  * 远端浏览器用不了（对话框开在 Host 的屏幕上），所以远端页面根本不注册这个
- * 入口：插件监听器登录时写了可读的 {@link REMOTE_ENTRY_COOKIE}，client 读到
- * 就跳过注册；Host 侧 `/remote-web-ui/api/pick-directory` 也只注册在本机 DSH
- * 的 webServer 上，公开监听器回答 404（双保险）。
+ * 入口：client 按页面协议判定（`dsh-app:` 才是桌面客户端，见 index.ts 的
+ * `inDesktopClient`）；Host 侧 `/remote-web-ui/api/pick-directory` 也只注册在
+ * 本机 DSH 的 webServer 上，公开监听器回答 404（双保险）。
  */
 import { useState } from 'react'
 import css from './CreateWorkspace.module.css'
