@@ -1,11 +1,14 @@
-// generated from _shared/fence/connection-fence.ts@b411e465ea5e28275b97981a3e9c97c055c007d2529d5a490dbe1b509f9c8d17 — do not edit
+// generated from _shared/fence/connection-fence.ts@93fa5cea360b8b60f425f2e9dbca8272d7a84c9be6305ecadef3293d8d476084 — do not edit
 /**
  * connection 信任栅栏(生成文件,勿手改)。
  *
- * 宿主的 `webServer` 对插件直接 `register` 的路由不做任何认证/Origin 检查,所以每个
- * handler 必须先过这一层:有 `connection` 服务时完全以它的 `admit` 为准(rc.1→master
+ * 每个 handler 先过这一层:有 `connection` 服务时完全以它的 `admit` 为准(rc.1→master
  * 通用入口),只有 `requestRejection` 的老构建作兜底;两者都没有时才退到本模块的
  * 回环校验——宁可拒绝本机网页/curl,也不放行一个无人认证的写接口。
+ *
+ * 宿主自 rc.2 起对 `webServer.register` 默认 `auth: 'required'`(见升级指南「Token
+ * Provider 与路由准入迁移」),所以本层是纵深防御而不是唯一防线;它仍然保留,因为
+ * 插件路由的 `auth` 语义可以被后续改动放松,而准入判定不该跟着松。
  *
  * 为什么不用 `ctx.connection` 属性取:`connection` 不在各插件的 inject 名单里,Cordis 对
  * 未声明服务的属性访问会直接抛 `cannot get property "connection" without inject`;
@@ -34,8 +37,59 @@ export interface FenceContext {
   get(name: string): unknown
 }
 
+/** 真实 Context 多出来的注入面(测试桩可能没有)。 */
+export interface InjectableFenceContext extends FenceContext {
+  inject?(deps: string[], callback: (child: FenceContext) => void): unknown
+}
+
 /** 诊断回调:取服务失败时记录一次,不影响准入结果。 */
 export type FenceNote = (service: string, error: unknown) => void
+
+/** 每个调用方 ctx 对应的注入子作用域(懒创建,失败保持根 ctx)。 */
+const admissionContexts = new WeakMap<object, FenceContext>()
+
+/**
+ * 取一个能合法访问 `connection.authentication` 的同源 ctx。
+ *
+ * 0.3.0 的 `connection.admit()` 内部读 `this.authentication`;Cordis 的 service proxy 把
+ * 这次读当成**调用方 fiber** 的嵌套服务访问,未 inject `connection.authentication` 就抛
+ * `cannot get property "connection.authentication" without inject`——错误落在 handler 里,
+ * 面板只能整块显示这句话。在调用方 fiber 下注入该子服务后,同一次嵌套访问才被放行。
+ *
+ * 注入未就绪(旧宿主 / 测试桩 / 没有 connection 的组合)时返回根 ctx,由调用方走回环
+ * 回退;注入本身是懒的,不要求插件把子服务写进静态 `inject`(那会让整个 Host 半边在
+ * 没有 Web 服务的组合里激活不了)。
+ * @param ctx - 调用方上下文。
+ * @returns 已注入 `connection.authentication` 的子 ctx,或原 ctx。
+ */
+function admissionContext(ctx: FenceContext): FenceContext {
+  const inject = (ctx as InjectableFenceContext).inject
+  if (typeof inject !== 'function') return ctx
+  const key = ctx as object
+  const cached = admissionContexts.get(key)
+  if (cached !== undefined) return cached
+  admissionContexts.set(key, ctx)
+  try {
+    inject.call(ctx, ['connection.authentication'], (child) => {
+      admissionContexts.set(key, child)
+    })
+  } catch {
+    // 注入失败不影响准入:留在根 ctx 上走回环回退。
+  }
+  return admissionContexts.get(key) ?? ctx
+}
+
+/**
+ * 预热 admission 子作用域:插件 `apply` 里调用一次,让第一条请求就走真准入。
+ *
+ * 注入的子作用域是异步激活的(实测 `ctx.inject` 回调不在调用栈内同步执行),不预热时
+ * 第一条请求会落到回环回退——桌面壳的页面 Origin 不是 http(s) 时那一跳会被拒,用户
+ * 会看到一次 403 后重试才正常。预热一次就没有这个窗口。
+ * @param ctx - 插件的 Host 根上下文。
+ */
+export function prepareFence(ctx: FenceContext): void {
+  admissionContext(ctx)
+}
 
 /**
  * 两代入口的统一准入判定:`admit` 优先(rc.1 起都有;master 删掉 `requestRejection` 后
@@ -113,19 +167,35 @@ export function connectionRejection(
   note?: FenceNote,
   fallbackStatus = 403,
 ): number | undefined {
-  let fence: FenceConnection | undefined
-  try {
-    fence = ctx.get('connection') as FenceConnection | undefined
-  } catch (error) {
-    note?.('connection', error)
-    fence = undefined
+  // 先试注入子作用域(0.3.0 的 `admit()` 需要它才能读嵌套服务),再退回调用方 ctx
+  // (旧宿主没有注入子作用域,子作用域与根 ctx 是同一个)。
+  let failure: unknown
+  for (const candidate of [admissionContext(ctx), ctx]) {
+    let fence: FenceConnection | undefined
+    try {
+      fence = candidate.get('connection') as FenceConnection | undefined
+    } catch (error) {
+      failure = error
+      continue
+    }
+    // 服务在场就以它为准:它也放行受信的非回环 Host(如 dsh web --host 局域网场景),
+    // 不能再拿本地的回环判断覆盖它的结论。
+    if (!hasAdmissionFace(fence)) continue
+    try {
+      return admissionStatus(fence, request)
+    } catch (error) {
+      failure = error
+    }
   }
-  // 服务在场就以它为准:它也放行受信的非回环 Host(如 dsh web --host 局域网场景),
-  // 不能再拿本地的回环判断覆盖它的结论。
-  if (fence !== undefined && (fence.admit !== undefined || typeof fence.requestRejection === 'function')) {
-    return admissionStatus(fence, request)
-  }
+  // 只有两代 ctx 都判不了才记诊断:0.3.0 的正常路径(子作用域)不该每次请求都刷一条。
+  if (failure !== undefined) note?.('connection', failure)
   return loopbackAllows(request) ? undefined : fallbackStatus
+}
+
+/** 该服务是否带一代准入入口(`admit` 优先,老构建的 `requestRejection` 兜底)。 */
+function hasAdmissionFace(connection: FenceConnection | undefined): connection is FenceConnection {
+  return connection !== undefined
+    && (connection.admit !== undefined || typeof connection.requestRejection === 'function')
 }
 
 /**

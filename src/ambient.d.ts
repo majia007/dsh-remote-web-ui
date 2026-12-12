@@ -32,8 +32,13 @@ declare module '@deepseek-ai/cordis' {
     }
     /** rc.5 及更早构建的等价入口；新宿主已删除，仅作兜底。 */
     requestRejection?(request: { readonly headers: import('node:http').IncomingMessage['headers'] }): 401 | 403 | undefined
-    /** 给应用 URL 附上本进程启动令牌。 */
-    authenticatedUrl(baseUrl: string): string
+    /**
+     * 给应用 URL 附上本进程启动令牌（≤0.2.2）。
+     *
+     * 0.3.0 删除；令牌入口改由 Token Provider 通过 `webserver/entry-url` 贡献，调用点必须
+     * 按“方法在不在”分支，不能直接调用。
+     */
+    authenticatedUrl?(baseUrl: string): string
   }
 
   /** 会话工作区作用域（packages/api/workspace-files 的 WorkspaceFileScope）。 */
@@ -103,6 +108,8 @@ declare module '@deepseek-ai/cordis' {
   export interface Context {
     effect(execute: () => Disposable | Iterable<Disposable> | void, label?: string): Disposable
     get(name: string): unknown
+    /** 触发宿主事件（`webserver/entry-url(baseUrl, entries)` 用来收集令牌入口）。 */
+    emit(thisArg: unknown, event: string, ...args: unknown[]): void
     inject(names: readonly string[], callback: (scoped: this) => void): Disposable
     slots: import('@deepseek-ai/dsh-client-ui-slots').SlotRegistry
     locale: import('@deepseek-ai/dsh-client-locale/client').LocaleRuntime

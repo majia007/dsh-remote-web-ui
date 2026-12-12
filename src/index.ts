@@ -17,7 +17,7 @@ import { appendFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { API_PREFIX, handleApi, writeJson } from './host/api.ts'
-import { admissionStatus } from './host/connection-fence.ts'
+import { connectionRejection, prepareFence } from './host/connection-fence.ts'
 import { installBrowseDirectoryPicker } from './host/directory-picker.ts'
 import { handleFileRequest, type FileSource } from './host/file-route.ts'
 import { RemoteAccessServer } from './host/server.ts'
@@ -49,6 +49,9 @@ export function apply(ctx: Context): void {
   log('apply entered')
   ctx.inject(['webServer', 'connection'], (scoped) => {
     log('services resolved')
+    // 预热准入子作用域:0.3.0 的 admit() 读嵌套服务 connection.authentication,注入回调是
+    // 异步的,不预热时第一条请求会落到回环回退。旧宿主没有该服务时是无操作。
+    prepareFence(scoped)
     // 文件流依赖的可用性：宿主服务名或方法面随版本变化时，这行日志是远程
     // 播放/下载失效的唯一现场证据（Host stdout 归 Electron，看不到）。
     // 只点缺失项，不打印形状——排障看「哪个方法没了」就够。
@@ -116,9 +119,45 @@ export function apply(ctx: Context): void {
       await handleFileRequest({ open: openFile, log }, request, response)
     }
 
+    /**
+     * 取一个能给上游换到浏览器 cookie 的入口 URL。
+     *
+     * ≤0.2.2 由 `connection.authenticatedUrl()` 直接给带启动令牌的地址；0.3.0 删掉了它，
+     * 令牌入口改由 Token Provider 通过 `webserver/entry-url` 同步贡献（官方
+     * `remote-connection` 的 `tokenLoginUrl` 是同一手法）。两条路径都返回可直接 fetch 的
+     * URL，server 侧照旧抓 `set-cookie`。
+     */
+    const connectUrl = (port: number): string => {
+      const base = `http://127.0.0.1:${String(port)}/`
+      const legacy = (scoped.connection as { authenticatedUrl?: (value: string) => string }).authenticatedUrl
+      if (typeof legacy === 'function') return legacy.call(scoped.connection, base)
+      const root = new URL(base)
+      const entries: Array<{ url?: unknown }> = []
+      try {
+        scoped.emit(scoped.webServer, 'webserver/entry-url', base, entries)
+      } catch (error) {
+        log(`entry url: ${error instanceof Error ? error.message : String(error)}`)
+      }
+      const entry = entries.find((candidate) => {
+        if (typeof candidate.url !== 'string') return false
+        try {
+          const url = new URL(candidate.url)
+          return url.origin === root.origin && url.pathname === root.pathname
+            && url.searchParams.getAll('token').length === 1 && Boolean(url.searchParams.get('token'))
+        } catch {
+          return false
+        }
+      })
+      if (typeof entry?.url !== 'string') {
+        log('entry url: no signed token entry; the upstream cookie cannot be minted')
+        return base
+      }
+      return entry.url
+    }
+
     const server = new RemoteAccessServer({
       internalPort: () => scoped.webServer.port,
-      authenticatedUrl: port => scoped.connection.authenticatedUrl(`http://127.0.0.1:${String(port)}/`),
+      authenticatedUrl: port => connectUrl(port),
       files,
       log,
     })
@@ -133,7 +172,9 @@ export function apply(ctx: Context): void {
       handler: (request, response) => {
         void (async () => {
           // 宿主 webServer 的默认路由认证不替代这条语义判断：每条插件路由仍自己过准入。
-          const rejection = admissionStatus(scoped.connection, request)
+          const rejection = connectionRejection(scoped, request, (service, error) => {
+            log(`${service}: ${error instanceof Error ? error.message : String(error)}`)
+          }, 401)
           if (rejection !== undefined) {
             writeJson(response, rejection, { error: rejectionLabel(rejection) })
             return
@@ -151,7 +192,9 @@ export function apply(ctx: Context): void {
       path: FILE_PREFIX,
       handler: (request, response) => {
         void (async () => {
-          const rejection = admissionStatus(scoped.connection, request)
+          const rejection = connectionRejection(scoped, request, (service, error) => {
+            log(`${service}: ${error instanceof Error ? error.message : String(error)}`)
+          }, 401)
           if (rejection !== undefined) {
             writeJson(response, rejection, { error: rejectionLabel(rejection) })
             return
