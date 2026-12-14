@@ -150,6 +150,24 @@ test('download requests switch the disposition to attachment', async () => {
   assert.equal(response.headers['content-type'], 'application/octet-stream')
 })
 
+test('every file type downloads: unknown, extensionless, executable and media alike', async () => {
+  const cases = [
+    ['report.docx', 'application/octet-stream'],
+    ['tool.exe', 'application/octet-stream'],
+    ['no-extension', 'application/octet-stream'],
+    ['archive.tar.gz', 'application/octet-stream'],
+    ['clip.mp4', 'video/mp4'],
+  ]
+  for (const [path, contentType] of cases) {
+    const response = new FakeResponse()
+    await handleFileRequest(depsFor(PAYLOAD), new FakeRequest(streamUrl(path, '&download=1')), response)
+    assert.equal(response.statusCode, 200, path)
+    assert.match(response.headers['content-disposition'], /^attachment;/u, path)
+    assert.equal(response.headers['content-type'], contentType, path)
+    assert.equal(response.ended, true, path)
+  }
+})
+
 test('HEAD answers the headers without a body', async () => {
   const response = new FakeResponse()
   await handleFileRequest(depsFor(PAYLOAD), new FakeRequest(streamUrl('clip.mp4'), {}, 'HEAD'), response)

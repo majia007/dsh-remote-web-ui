@@ -33,7 +33,11 @@ test('mimeTypeOf maps playable suffixes and falls back to octet-stream', () => {
   assert.equal(mimeTypeOf('a.mp4'), 'video/mp4')
   assert.equal(mimeTypeOf('a.MKV'), 'video/x-matroska')
   assert.equal(mimeTypeOf('a.mp3'), 'audio/mpeg')
+  // 下载不限类型：未知后缀、无后缀、点开头的隐藏文件都按字节流回。
   assert.equal(mimeTypeOf('a.zip'), 'application/octet-stream')
+  assert.equal(mimeTypeOf('a.xyz'), 'application/octet-stream')
+  assert.equal(mimeTypeOf('LICENSE'), 'application/octet-stream')
+  assert.equal(mimeTypeOf('.env'), 'application/octet-stream')
 })
 
 test('fileRouteUrl encodes the path once as a query parameter', () => {
