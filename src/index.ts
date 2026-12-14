@@ -4,8 +4,8 @@
  * Owns one independent HTTP listener in front of the local DSH Web UI. The
  * listener has its own password login; the DSH Host keeps its normal loopback
  * bind and its normal browser authentication, which this plugin mints and
- * replays internally. No `trustedHosts`, no `--public-url`, no assumption
- * about what forwards to the port (frp, cloudflared, a router rule).
+ * replays internally. External domains need no `trustedHosts` or `--public-url`,
+ * and this plugin assumes nothing about what forwards to the port.
  *
  * The settings API is mounted twice with different admission: on the DSH Host
  * listener behind the connection fence (desktop shell), and on this plugin's
@@ -18,7 +18,6 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { API_PREFIX, handleApi, writeJson } from './host/api.ts'
 import { connectionRejection, prepareFence } from './host/connection-fence.ts'
-import { installBrowseDirectoryPicker } from './host/directory-picker.ts'
 import { handleFileRequest, type FileSource } from './host/file-route.ts'
 import { RemoteAccessServer } from './host/server.ts'
 import { FILE_PREFIX } from './shared.ts'
@@ -206,28 +205,8 @@ export function apply(ctx: Context): void {
 
     scoped.effect(() => () => { void server.stop() }, 'remote-web-ui: listener')
 
-    // 目录选择器：宿主在桌面部署里固定用 native（对话框只在 Host 屏幕上），
-    // 远端浏览器无法使用；换成 browse 交互（页面内浏览 Host 目录）。
-    // 失败只记日志：装不上目录选择器不该拖垮远程入口本身。
-    scoped.effect(() => {
-      let disposed = false
-      let cleanup: (() => Promise<void>) | undefined
-      void (async () => {
-        try {
-          const unmount = await installBrowseDirectoryPicker(scoped)
-          if (disposed) {
-            await unmount()
-            return
-          }
-          cleanup = unmount
-        } catch (error) {
-          log(`directory picker: ${error instanceof Error ? error.message : String(error)}`)
-        }
-      })()
-      return () => {
-        disposed = true
-        void cleanup?.()
-      }
-    }, 'remote-web-ui: directory picker')
+    // 目录选择器不在这里接管：bundle patch 给 connection 行声明了
+    // remote-authority 条目，宿主的 directory-picker 行自己会解析成 browse，
+    // 并自己占住 ui-workspace 的三个 directoryFlow 洞（详见 cordis.patch.yml）。
   })
 }

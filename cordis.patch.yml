@@ -1,7 +1,8 @@
 # Host half: an independent HTTP listener in front of the local DSH Web UI.
 # It owns its own login (password -> signed session cookie), rewrites the
 # request authority to the loopback Host and injects that Host's browser
-# cookie, so no `trustedHosts` entry and no profile change is needed.
+# cookie, so public domains need no `trustedHosts` entry and no user profile
+# change (the `connection` entry below is only an unresolvable marker for browse).
 #
 # The listener target is whatever forwards to it (frp, cloudflared, a router
 # port forward); this package never assumes a tunnel vendor or TLS terminator.
@@ -14,36 +15,37 @@
     - id: remote-web-ui
       name: ./lib/index.js
 
-# 远端创建工作区：冷启动时把宿主的目录选择器从 native 换成 browse。
+# 远端创建工作区：借官方「本部署是否承认远端 authority」的判定切到 browse。
 #
-# 宿主 `directory-picker` 行（@deepseek-ai/dsh-host-directory-picker-auto）
-# 在每次启动时按环境二选一（packages/host/directory-picker-auto/src/resolve.ts:55）：
-# 只有「非回环绑定 / 配置了 trustedHosts / 非 SSH 启动 / 有可用显示」才选
-# browse，桌面部署（本机 Windows 回环、无 trustedHosts）一律是 native。
-# native 的对话框开在 Host 的桌面上（client 侧 pick 走
-# __DSH_DIRECTORY_PICKER__ 桌面 bridge 或经 RPC 落到 Host 的 OS chooser），
-# 远端浏览器既看不见也点不到——这就是「远端没法创建工作区」的根因。
+# 宿主 `directory-picker` 行（@deepseek-ai/dsh-host-directory-picker-auto）在
+# 每次启动时二选一（packages/host/directory-picker-auto/src/resolve.ts）：承认
+# remote authority → browse（浏览对话框在页面里，列的是 Host 文件系统，本机与
+# 远端看到同一个框）；不承认 + 回环绑定 → native（对话框开在 Host 屏幕，没有
+# 桌面 bridge 时 pick 落到 uiWorkspace.pickDirectory()，经本插件进来的远端
+# 浏览器既看不见也点不到）。
 #
-# 本插件在代理这一跳把 Host 改写成回环、注入内部 cookie，远端页面因此被
-# 当作 owner，native 交互照样注册，问题更彻底地暴露出来。
+# 本插件的监听器就是把远端浏览器当 owner 服务的，所以这里如实声明一个
+# remote-authority 条目，让官方那一行自己选 browse：
+# - 不禁用官方 `directory-picker` 行：0.2.3 起两个 picking surface 都常驻注册
+#   factory，由 auto 的浏览器半边按启动广告占住 ui-workspace 的三个
+#   directoryFlow 洞；禁掉它等于让洞无人占，「添加工作区」的浏览按钮会被禁用。
+# - 也不再自己装载 browse 后端/表面：后端由官方按判定装载，页面里的 browse
+#   表面本来就由 web-app 静态装载，再 create 一份是重复行。
 #
-# 正解是 pin browse 交互（宿主 auto 的注释自己写了「mount -native or -browse
-# directly in an overlay」）：browse 后端的 list/createDirectory 与浏览对话框
-# 都在页面里，浏览的是 Host 文件系统，本机与远端一致，返回的路径就是 Host 路径。
+# 保留命令行 --trusted-host 的值（Web 部署仍在用），只追加本插件的保留域标记；
+# 条目必须是裸 host[:port]（connection 的 assertTrustedAuthority），用 RFC 2606
+# `.invalid` 避免单标签主机名在内网 DNS / LLMNR 下被解析。卸载插件即撤销。
 #
-# ⚠️ browse 的两行**不能**写进这里的 insert：运行期启用插件时
-# （plugin-manager 的 bundleRows 只发布本 bundle 的 insert 行，
-# packages/boot/plugin-manager/src/index.ts:1195）本条的 disabled 覆盖不会重放，
-# auto 行仍在运行；静态 insert 的 browse 后端行会与它的 NativeDirectoryPicker
-# 撞 `service "directoryPicker" has been registered`（2026-11-12 真机：启用失败，
-# 1 entry did not activate）。两行统一由 Host 侧 `src/host/directory-picker.ts`
-# 在 apply 里装载：运行时先停掉已激活的 auto 行，再 create browse 后端 + 表面。
+# 版本兼容：`allowsRemoteAuthorities` 自 0.2.0 起就有（覆盖 engines 下限
+# 0.2.2-rc.1），且两代目录流布局都只需要「resolve 选 browse」这一点——0.2.2
+# 由 browse 包自己占三个洞，0.2.3 起由 auto 的浏览器半边占。这里对 config 是
+# 整值替换，各版本 web-app 都只给 connection 设 trustedHosts（其余键走 schema
+# 默认值），所以替换不会丢掉别的配置。
 #
-# 这里保留 disabled 覆盖，负责冷启动路径（全量组合时生效）。卸载插件即撤销
-# 这一层，宿主回到 auto 解析。用户 profile 的 cordis.patch.yml 仍可再覆盖本层。
-#
-# 待复核锚点（宿主升级后）：行 id `directory-picker`、browse 两个包名
-# （packages/host/directory-picker-auto/src/index.ts 的 BACKEND_PACKAGES/
-# SURFACE_PACKAGES）、DirectoryPicker 服务一次性注册。
-- id: directory-picker
-  disabled: true
+# 待复核锚点（DSH 升级后）：`allowsRemoteAuthorities` 的算法
+# （packages/client/connection/src/rpc-host.ts）与 auto 的占洞逻辑
+# （packages/host/directory-picker-auto/src/client/index.ts）。
+- id: connection
+  config:
+    # 表达式必须以标量字符串给出：裸写会以 `[` 开头，被 YAML 当成 flow sequence。
+    trustedHosts: !!js "[...(ctx.get('webStartup')?.trustedHosts ?? []), 'remote-web-ui.invalid']"

@@ -2,9 +2,9 @@
 
 给本机 DSH 加一个带独立密码的 Web 入口：插件自己监听一个可配置的本地端口（默认回环，默认值归代码常量），自己登录，再把请求反向代理到 DSH 的随机回环端口。插件不提供公网访问渠道、自身不经过中转服务器，也没有账号体系；隧道、域名、TLS 与访问控制由部署方自备。
 
-**权限与作用边界**：只开一个自己的本地监听端口（地址与端口归设置页，默认回环）、读写 `$DSH_HOME/remote-web-ui.json`、在 Host 的 `webServer` 上注册两条前缀路由（`/remote-web-ui/api` 供本机设置页调用，`/remote-web-ui/file` 供页面播放与下载），并由插件自己的监听器在插件会话校验后提供同一套 API 与文件流（供远程浏览器）；文件内容经宿主的 `workspaceFiles` / `fs` 服务读取，可读范围就是宿主 fs 后端能读的文件（不只会话工作区，见「远程文件流」）。另在**自己的 bundle patch 层**禁用宿主的 `directory-picker` 自动行（冷启动），并在 apply 时通过 Loader 装载 browse 交互两行（见「远端创建工作区」）。不改 profile 官方行，不碰 `trustedHosts`，不读会话记录。
+**权限与作用边界**：只开一个自己的本地监听端口（地址与端口归设置页，默认回环）、读写 `$DSH_HOME/remote-web-ui.json`、在 Host 的 `webServer` 上注册两条前缀路由（`/remote-web-ui/api` 供本机设置页调用，`/remote-web-ui/file` 供页面播放与下载），并由插件自己的监听器在插件会话校验后提供同一套 API 与文件流（供远程浏览器）；文件内容经宿主的 `workspaceFiles` / `fs` 服务读取，可读范围就是宿主 fs 后端能读的文件（不只会话工作区，见「远程文件流」）。另在**自己的 bundle patch 层**给 `connection` 行追加一个 remote-authority 条目（`trustedHosts`），让宿主的目录选择器自己解析成 browse（见「远端创建工作区」）。不改 profile 官方行，不碰监听绑定，不读会话记录。
 
-## 为什么不需要 trustedHosts / 启动 token
+## 为什么外部域名不需要 trustedHosts / 启动 token
 
 DSH 的 `/api` 栅栏（`packages/client/connection/src/api-request-trust.ts`）只认回环、监听绑定 IP 或 `trustedHosts`；带 `Origin` 时还要求它与 `Host` 同 authority。外部域名直接访问必然 403。
 
@@ -20,7 +20,7 @@ DSH 的 `/api` 栅栏（`packages/client/connection/src/api-request-trust.ts`）
 
 | 文件 | 职责 |
 |---|---|
-| `src/index.ts` | Host 入口：`ctx.inject(['webServer','connection'])` 后起监听、注册 `/remote-web-ui/api` 与 `/remote-web-ui/file`（后者的文件服务惰性获取，见「远程文件流」）、装载 browse 目录选择器、写诊断日志 |
+| `src/index.ts` | Host 入口：`ctx.inject(['webServer','connection'])` 后起监听、注册 `/remote-web-ui/api` 与 `/remote-web-ui/file`（后者的文件服务惰性获取，见「远程文件流」）、写诊断日志 |
 | `src/host/server.ts` | 监听器本体：登录页/登录/登出、会话 cookie、限速、代理调度 |
 | `src/host/auth.ts` | scrypt 密码哈希、HMAC 会话签名、按 IP 的失败窗口 |
 | `src/host/proxy.ts` | HTTP 与 WebSocket upgrade 的反向代理；头改写规则在这里 |
@@ -37,8 +37,7 @@ DSH 的 `/api` 栅栏（`packages/client/connection/src/api-request-trust.ts`）
 | `src/host/native-pick.ts` | PowerShell + `FolderBrowserDialog` 的系统目录框（插件 import 不到宿主 native 包，见「本机专用入口」） |
 | `src/shared.ts` | Host 与 client 共享的纯常量与纯函数：`API_PREFIX` / `FILE_PREFIX`、媒体后缀分组与 MIME、`dsh-resource://file/` 地址解析（宿主包运行期不可 require，必须本地复刻）；宿主 `parseFileAddress` 的 session 分支也在这里复刻 |
 | `build/preset.mjs` | 复刻官方产物契约；CSS 前缀 `dsrw-` |
-| `src/host/directory-picker.ts` | 装载 browse 目录选择交互：运行期先停掉已激活的宿主 auto 行（native），再 create browse 后端 + 表面两行；Loader 缺失时静默跳过 |
-| `cordis.patch.yml` | 插件行 + 冷启动覆盖：禁用宿主 `directory-picker`（auto）行。**browse 两行不在这里**（运行期启用不重放 disabled 覆盖，静态 insert 会撞服务） |
+| `cordis.patch.yml` | 插件行 + `connection` 行的 `trustedHosts` 追加（表达式保留命令行 `--trusted-host`）：官方 `directory-picker` 据此解析成 browse，不接管它的启停 |
 
 ## 共享基础设施（vendored 副本）
 
@@ -122,24 +121,28 @@ listening on http://<已配置地址>:<端口>
 
 验证：`tests/file-route.test.mjs` 覆盖 Range/416/下载头/HEAD/分块、读失败与读途中断连，`tests/shared.test.mjs` 覆盖地址解析与后缀分类，`tests/server.test.mjs` 覆盖「文件路由未登录 401 且不转发上游」。真机验收在 `README.md` 的验证步骤里，需要用户执行。
 
-## 远端创建工作区（目录选择器必须 pin 成 browse）
+## 远端创建工作区（让官方选择器解析成 browse）
 
-宿主把「选择工作区目录」固定成一次 boot 期二选一：`directory-picker` 行（`@deepseek-ai/dsh-host-directory-picker-auto`）按 `webServer.host`、`connection.allowsRemoteAuthorities`（`trustedHosts`）、SSH、显示会话解析 `native | browse`（`packages/host/directory-picker-auto/src/resolve.ts`）。桌面部署（Windows/macOS、回环、无 `trustedHosts`）**必然解析成 native**：对话框开在 Host 的屏幕上，client 侧 pick 走 Electron preload 注入的 `__DSH_DIRECTORY_PICKER__` 或经 RPC 落到 Host 的 OS chooser，远端浏览器既看不到也点不到——现象就是「远端没法创建工作区」，而本机窗口正常。
+宿主把「选择工作区目录」固定成一次 boot 期二选一：`directory-picker` 行（`@deepseek-ai/dsh-host-directory-picker-auto`）按 `webServer.host`、`connection.allowsRemoteAuthorities`（由 `trustedHosts` 算出）、SSH、显示会话解析 `native | browse`（`packages/host/directory-picker-auto/src/resolve.ts`）。桌面部署（Windows/macOS、回环、无 `trustedHosts`）**必然解析成 native**：对话框开在 Host 屏幕上；浏览器里没有 Electron preload 的 `__DSH_DIRECTORY_PICKER__` bridge，pick 落到 `uiWorkspace.pickDirectory()`（Host 的 OS chooser），经本插件进来的远端浏览器既看不到也点不到——现象就是「远端没法创建工作区」。
 
-本插件在代理这一跳把 `Host` 改写成回环并注入内部 cookie，远端页面被当作 owner，native 交互照常注册，正好把这个问题完整暴露出来。
+本插件的监听器就是把远端浏览器当 owner 服务的，所以做法是**如实声明一个 remote-authority 条目**，让官方那一行自己选 browse：
 
-正解是把交互换成 browse，分两半实现（**不能把 browse 行静态 insert 进 bundle patch**，原因见下）：
+```yaml
+- id: connection
+  config:
+    # 表达式必须以标量字符串给出：裸写会以 `[` 开头，被 YAML 当成 flow sequence。
+    trustedHosts: !!js "[...(ctx.get('webStartup')?.trustedHosts ?? []), 'remote-web-ui.invalid']"
+```
 
-- `cordis.patch.yml` 的 `- id: directory-picker` + `disabled: true`：冷启动（全量组合）时禁掉 auto 行。patch 层按 `dsh.profile.bundles` 顺序叠加（`packages/boot/app-boot/src/profile.ts`），本包排在 `@deepseek-ai/dsh-web-app` 之后；`applyPatches` 对非 insert 条目按 id 覆盖（`vendor/include/src/patch.ts`）。卸载插件即撤销这一层。
-- `src/host/directory-picker.ts`：apply 时装载 `@deepseek-ai/dsh-host-directory-picker-browse`（`ctx.directoryPicker` 的 browse capability：`list` / `createDirectory`）与 `@deepseek-ai/dsh-client-ui-directory-picker-browse`（页面里的「选择工作区目录」对话框，占 `conversation.hero.workspace.directoryFlow` 与 `sidebar.workspaces.directoryFlow` 两个 single 槽）。**装载前先看 `loader.store['directory-picker']` 有没有 fiber**：运行期「关→开」不重放 patch 的 `disabled` 覆盖（plugin-manager 的 `bundleRows` 只发布本 bundle 的 insert 行，`packages/boot/plugin-manager/src/index.ts`），auto 行仍激活且已注册 native 后端；先 `fiber.dispose()` 再 create browse，否则撞 `service "directoryPicker" has been registered at <NativeDirectoryPicker>`（真机报错原文：`启用失败：1 entry did not activate remote-web-ui-directory-picker ...`）。
+- 只加一个 RFC 2606 `.invalid` 裸 host（满足 `assertTrustedAuthority` 且避免单标签名在内网 DNS / LLMNR 下被解析）；表达式保留命令行 `--trusted-host` 的值，Web 部署的既有条目不被吞掉。patch 层按 `dsh.profile.bundles` 顺序叠加、本包排在 web-app 之后，非 insert 条目按 id 覆盖（`vendor/include/src/patch.ts`）；卸载插件即撤销这一层。
+- **版本兼容（新老都成立，无运行时分支）**：`allowsRemoteAuthorities` 自 0.2.0 起就有，覆盖 `engines.dsh` 下限 0.2.2-rc.1；而两代目录流布局都只需要「resolve 选 browse」这一个结果——0.2.2 由 browse 包自己占三个洞（auto 当时没有 client 半边），0.2.3 起由 auto 的浏览器半边按广告占洞。对 `config` 是整值替换，各版本 web-app 都只给 `connection` 设 `trustedHosts`（`recovery` / `maxRequestBodyBytes` 等走 schema 默认值），所以替换不会丢键。
+- **不禁用官方 `directory-picker` 行**：0.2.3 起两个 picking surface 都常驻注册 factory，由 auto 的浏览器半边按启动广告占住 ui-workspace 的三个 `directoryFlow` 洞（`conversation.hero.workspace.directoryFlow`、`sidebar.workspaces.directoryFlow`、`workspace.picker.directoryFlow`）。禁掉 auto 等于让洞无人占：「添加工作区」的浏览按钮被禁用、快捷键报洞为空（`ui-workspace` 的 `flowAvailable` / `addReason`）。
+- **不自己装载 browse 后端/表面**：后端由 auto 按判定装载，页面里的 browse 表面本来就由 web-app 静态装载（`ui-directory-picker-browse` 行），再 `loader.create` 一份是重复行。
+- **被否决的方案**：① 自己占三个洞（渲染 `directory.browser` 工厂）——依赖官方 factory 名，且 0.2.3 的同一次重构就改过这套布局；② 复刻 0.2.2 时代「browse 包自己占洞」的行为——等于长期维护一份官方插件的副本。用官方判定输入是唯一不用跟官方布局赛跑的写法。
 
-为什么 browse 行不能静态 insert：静态 insert 在运行期启用时会被立即装载，而同一 patch 文件的 `disabled` 覆盖不重放 → native 后端还在 → 服务重名、整个启用失败。把它交给 Host apply 后，两条路径都能按「先停 native 再装 browse」排序。
+browse 的浏览与新建都在页面里，读写的仍是 **Host 文件系统**，返回的路径直接就是 Host 路径；本机桌面窗口也用同一对话框（方案取舍：远端可用优先，代价是本机不再弹系统原生框——本机需要系统框时用下面的「选择文件夹…」入口）。
 
-browse 的浏览与新建都在页面里，读写的仍是 **Host 文件系统**，返回的路径直接就是 Host 路径；本机桌面窗口也用同一对话框（方案取舍：远端可用优先，代价是本机不弹 Windows 原生框）。
-
-验证口径：冷启动后本机与远端都应看到「选择工作区目录」对话框、`POST /api/directoryPicker/list` 能列出 Host 目录。运行期「关→开」只保证 Host 侧切换成功（`$DSH_HOME/remote-web-ui.log` 里没有 `directory picker: ...`）；**页面里已装载的 native client entry 不会卸载**，当前页要重启桌面后才看得到新对话框（不要靠刷新验证，client bundle 由 HMR 重挂）——这是 client bundle 的宿主限制，不是本插件的状态丢失。
-
-验证：loader 的 `applyPatches` 先叠 web-app patch 再叠本包 patch，本包把 `directory-picker` 的 `disabled` 覆盖成 `true`（`tests/patch.test.mjs` 守 patch 形态，`tests/directory-picker.test.mjs` 守装载/卸载顺序与部分失败清理）。**静态 insert browse 行会撞服务**有真机报错截图佐证，不是推断。
+验证口径：冷启动后本机与远端点「添加工作区」都应出现「选择工作区目录」对话框、`POST /api/directoryPicker/list` 能列出 Host 目录。`tests/patch.test.mjs` 守 patch 形态：connection 覆盖在位、官方行不被覆盖、patch 里不出现 browse/native 包名。
 
 ## 本机专用入口（Windows 系统目录框）
 
@@ -204,15 +207,15 @@ body {
 > 根因：栅栏在 `Origin` 存在时要求它与 `Host` 同 authority，改 `Host` 反而制造了不一致。
 > 正解：删掉 `Origin`（栅栏把"没有 Origin"视为非浏览器跨站请求）并同时删 `sec-fetch-*`。
 
-> ⚠️ **远端「添加工作区」点了没反应：宿主的目录选择器是 native**
+> ⚠️ **远端「添加工作区」点了没反应：宿主目录选择器解析成了 native**
 > 症状：本机桌面窗口创建工作区正常，经远程入口的浏览器里点「添加工作区」后没有可用的选择界面；若坐在 Host 前，会看到 Windows 原生目录框弹在 Host 桌面上。
-> 根因：宿主 `directory-picker-auto` 在桌面部署（回环 + 无 `trustedHosts`）下 boot 期固定选 native；远端页面被本插件代理当作 owner，native 交互照常注册，但那套交互只服务 Host 的屏幕/桌面 bridge。
-> 正解：本包在 bundle patch 里禁用 `directory-picker` 行（冷启动），并由 Host apply 装载 browse 后端 + 表面（详见「远端创建工作区」）。宿主升级后若行 id 或 browse 包名变化，症状会复发：先 `grep directory-picker packages/bundle/web-app/cordis.patch.yml` 复核行 id，再看 `packages/host/directory-picker-auto/src/index.ts` 的 `BACKEND_PACKAGES`/`SURFACE_PACKAGES`。
+> 根因：`directory-picker-auto` 在桌面部署（回环 + 无 `trustedHosts`）下 boot 期固定选 native；浏览器里没有 Electron preload 的 `__DSH_DIRECTORY_PICKER__` bridge，pick 落到 `uiWorkspace.pickDirectory()`，对话框只服务 Host 的屏幕。
+> 正解：bundle patch 给 `connection` 行追加 remote-authority 条目，让官方判定成 browse（详见「远端创建工作区」）。宿主升级后若判定输入改名，症状会复发：先看 `packages/host/directory-picker-auto/src/resolve.ts` 的 `allowsRemoteAuthorities`，再看 `packages/client/connection/src/rpc-host.ts` 怎么从 `trustedHosts` 算出它。
 
-> ⚠️ **运行期「关→开」报 `service "directoryPicker" has been registered`**
-> 症状：插件管理页点启用，弹出「启用失败：1 entry did not activate remote-web-ui-directory-picker (@deepseek-ai/dsh-host-directory-picker-browse): Error: service "directoryPicker" has been registered at <NativeDirectoryPicker>」。
-> 根因：`setBundleEnabled` 只发布本 bundle 的 insert 行（`bundleRows` 只组合本包 patch），**bundle patch 里针对别家行的 `disabled` 覆盖不会重放**；auto 还在跑，静态 insert 的 browse 后端撞同名服务。
-> 正解：browse 两行不写进 patch，由 `src/host/directory-picker.ts` 在 apply 里「先停 auto 的 fiber，再 create」；patch 只保留 `- id: directory-picker` + `disabled: true` 供冷启动。改动后要重新启用/重启验证。
+> ⚠️ **不要再禁用官方 `directory-picker` 行：三个 directoryFlow 洞会没人占**
+> 症状：远端与本机的「添加工作区」都没有选择界面（浏览按钮禁用、快捷键提示洞为空），插件侧没有任何报错，只是点不出东西。
+> 根因：0.2.3 起重构成「browse/native 两个 surface 都常驻注册 factory，由 auto 的浏览器半边按启动广告占住 ui-workspace 的三个 directoryFlow 洞」；禁用 auto 会把占洞者一起停掉，而 browse 包自己不再占洞。
+> 正解：改用 `connection.trustedHosts` 让官方判定成 browse（见「远端创建工作区」）。`tests/patch.test.mjs` 守着「不覆盖该行、不自装 browse 行」两条。
 
 > ⚠️ **挪动 hero 行的位置会把同槽其它插件的条目一起带走**
 > 症状：入口做成「紧贴工作区 chip」时，同槽其它插件条目跟着前移/后移，页面顺序变成「工作区 chip → 本入口 → 档位 chip → 模式选择器」。
@@ -247,7 +250,7 @@ body {
 1. **先判断落在哪一半**：Host 侧路由/代理/状态 → `src/index.ts` + `src/host/*`；页面 UI → `src/client/*` + 对应 `*.module.css`；两边都要的常量与纯函数进 `src/shared.ts`（client bundle 只能内联，不能 require 宿主包）。
 2. **新增设置项**：`src/host/state.ts` 的默认值与归一化 → `ApiMount` 的挂载面差异 → 设置页表单 + `locale/*.json` 文案 → `tests/state.test.mjs`。
 3. **新增路由或媒体类型**：路由加在 `src/index.ts` 并复用 `admissionStatus`，公开监听器那一侧要单独接插件会话；媒体后缀改 `src/shared.ts` 的 `VIDEO_EXTENSIONS` / `AUDIO_EXTENSIONS`（Host 与 client 共用一份）。
-4. **改宿主契约**（槽位 props、`workspaceFiles` / `fs` 面、`directory-picker` 行）：先按 checkout 复核，再改「契约依据」里的锚点，别让文档停在旧契约上。
+4. **改宿主契约**（槽位 props、`workspaceFiles` / `fs` 面、`connection` 的 `allowsRemoteAuthorities`）：先按 checkout 复核，再改「契约依据」里的锚点，别让文档停在旧契约上。
 5. **验证**：`pnpm build && pnpm test` → 安装后按「装载与热重载」的判据看日志与路由状态码 → 真机验收步骤写进 README（由用户执行）。
 
 ## 已知待优化
@@ -256,17 +259,16 @@ body {
 
 - 侧栏工作区标题行没有插件槽位，本机入口只能放主会话工作区行；要进侧栏得等宿主开放 header action（见「本机专用入口」）。
 - 文件流只认单段 `Range`，多段与非法 `Range` 按整文件流式回（不分段）；播放器极少用多段，大文件的多段下载会退化成整文件传输（见「远程文件流」）。
-- 运行期「关→开」后页面里已装载的 client entry 不会卸载，目录选择器要等桌面重启才换面——宿主限制，不是本插件的状态丢失（见「远端创建工作区」）。
 
 ## 本文档维护规则
 
 - **核心判据**：只记代码、git log、README 里读不出的东西（设计为什么、坑、硬约束、装载判据）。过时的文档比没有更糟，读到与代码矛盾的断言当场以代码为准修；删留只看记/不记判据，长度不是标尺。
-- **记**：设计决策的「为什么」（含被否决方案，如 browse 行不静态 insert、侧栏不加本机入口）、回归坑（症状→根因→正解+验证指针）、与宿主 patch/loader 的契约（directory-picker 行 id 与 browse 包名）、不可复现资源（checkout 路径、诊断日志位置）。**不记**：方法名/行号（checkout 的包路径可以）、数值与超时（归代码常量 + 定义处注释）、流水账与 git log 可查元数据。
-- **维护决策**：加/删功能、行为变化 → 关键文件表与对应机制节，行为变化同步 README；修 bug/发现新坑 → 坑库补条目，坑被修复消化 → 删条目不留「已修」；改依赖/构建/装载 → 构建与验证、装载与热重载；**DSH 升级** → 按 checkout 复核机制断言与宿主契约锚点（槽位 props、`workspaceFiles` / `fs` 面、`directory-picker` 行 id 与 browse 包名），改动同步「契约依据」；**改设计语言** → 先改根仓 `_shared/` 的规范源与 checkout 的 token，再同步本文的字号块与样式约定；纯重构不更新（仅修失效锚点）；读到文档与代码矛盾 → 当场修；拿不准 → 先核实（代码、宿主 checkout、问用户）。
+- **记**：设计决策的「为什么」（含被否决方案，如禁用官方目录选择行、自占 directoryFlow 洞、侧栏不加本机入口）、回归坑（症状→根因→正解+验证指针）、与宿主 patch/loader 的契约（`connection.trustedHosts` 的声明形态与 `allowsRemoteAuthorities` 的判定输入）、不可复现资源（checkout 路径、诊断日志位置）。**不记**：方法名/行号（checkout 的包路径可以）、数值与超时（归代码常量 + 定义处注释）、流水账与 git log 可查元数据。
+- **维护决策**：加/删功能、行为变化 → 关键文件表与对应机制节，行为变化同步 README；修 bug/发现新坑 → 坑库补条目，坑被修复消化 → 删条目不留「已修」；改依赖/构建/装载 → 构建与验证、装载与热重载；**DSH 升级** → 按 checkout 复核机制断言与宿主契约锚点（槽位 props、`workspaceFiles` / `fs` 面、`allowsRemoteAuthorities` 的判定输入），改动同步「契约依据」；**改设计语言** → 先改根仓 `_shared/` 的规范源与 checkout 的 token，再同步本文的字号块与样式约定；纯重构不更新（仅修失效锚点）；读到文档与代码矛盾 → 当场修；拿不准 → 先核实（代码、宿主 checkout、问用户）。
 - **坑条目格式**：一句话断言根因（高发项用 ⚠️ 块），下写「症状 → 根因 → 正解（+验证指针）」。
 - **落位**：模块局部内容默认写进对应子目录的 `AGENTS.md`（本包是单文档结构，就写本文档）；所有任务都需要的限制与警告留本文档；不因量小暂存、不因篇幅拆散。
 - **审查执行规程**：合规审查与事实核查分开跑——合规问「按记/不记判据该不该出现」，事实问「说得对不对」，各自逐条出结论（列表一项 / 表一行 / 小节，混杂条目拆子条分判）；灰色内容按判据字面判，仍定不了标存疑。
 - **用户要求记录时**（「记下这点」「以后不要再犯 X」）：按判据落位，先查重、优先并入既有条目；❌ 类内容拒记并说明替代落点；落位后回告改了哪份文件、哪一条。
 - **锚点三性**：新锚点必须可 grep、唯一、稳定，写入前先验证。
-- **质量自检**：新会话 5 分钟测试——只读本文 + README 能完成构建与安装、找到改动落点、说出三个危险区（行 id 勿撞官方 `remote-access` / browse 行不进静态 patch / 代理层 `Origin` 删而不改）、知道怎么验证（诊断日志 + 路由状态码，不用 `fiberPhase`）；抽查 3 个反引号锚点可 grep 命中。
+- **质量自检**：新会话 5 分钟测试——只读本文 + README 能完成构建与安装、找到改动落点、说出三个危险区（行 id 勿撞官方 `remote-access` / 别禁用官方 `directory-picker` 行 / 代理层 `Origin` 删而不改）、知道怎么验证（诊断日志 + 路由状态码，不用 `fiberPhase`）；抽查 3 个反引号锚点可 grep 命中。
 - **代码注释规范**：「约定」节的注释规范是本规则的组成部分，维护文档时同步更新，不得丢失或削弱。
