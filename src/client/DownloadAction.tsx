@@ -27,7 +27,7 @@ export interface DownloadActionProps {
 /** The download glyph: a tray with an arrow down, drawn inline (no host imports). */
 function DownloadIcon(): ReactNode {
   return (
-    <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor"
+    <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor"
       strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       <path d="M8 2.5v7.5" />
       <path d="M4.9 7.2 8 10.3l3.1-3.1" />

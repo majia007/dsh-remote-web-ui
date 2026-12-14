@@ -28,13 +28,16 @@
   background: transparent;
 }
 
-/* 预览工具栏里的下载按钮：24×24 图标位，与宿主那排 tool 按钮同尺寸。 */
+/* 预览工具栏里的下载按钮：与宿主同排工具按钮同几何（28px 方形 + 15px 字形 + radius-sm，
+   颜色用 secondary；见 checkout packages/client/ui-sidebar-documentpreview 的
+   TextPreview.module.css `.tool` 与 ui-primitives Button.module.css `.sm`）。 */
 .toolButton {
   display: inline-flex;
+  flex: none;
   align-items: center;
   justify-content: center;
-  width: 24px;
-  height: 24px;
+  width: 28px;
+  height: 28px;
   padding: 0;
   border: 0;
   border-radius: var(--dsw-radius-sm, 6px);
