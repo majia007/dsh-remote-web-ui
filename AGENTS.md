@@ -150,7 +150,7 @@ browse 的浏览与新建都在页面里，读写的仍是 **Host 文件系统**
 
 **侧栏不放这个入口**：工作区标题行右侧（搜索/视图/加号那一排）是宿主 `WorkspaceBrowser` 的内部按钮组，`sidebar.workspaces` 的子槽只有 directoryFlow 与 session 行，没有 header action；要进那一排只能替换整个 `sidebar.workspaces` 组件（复刻整套组件，且与 dsh-workspace-mods 的替换冲突），不做。侧栏的「添加工作区」用宿主自带加号即可（browse，两端可用）。
 
-hero 行的位置靠 CSS 配合，**行级排布由本插件独占**（跨插件契约，内容同步自根仓 `_docs/slot-mount-points.md` 的「hero 行 order 契约」）：宿主把插件选项包进 `.heroOptions`（`margin-left:auto` 推到行尾），盒内的 `order` 出不了盒，所以本包把该 div 摊平成 `display: contents`（无边框/内距/底色，gap 与行同为 2px），子项直接参与行内 flex；随后只定三个区号：工作区 chip（宿主默认 0）→ 本入口（10，`.wrap.wrap` 双类名压过默认）→ 模式选择器（20）→ 同槽其它插件选项（默认 30，块内先后由槽位 order 决定）。**不要在这里逐个分类别人的条目**（不写 `:not(...)`）：其它插件要换区，只在自己的根元素上用「双类名 + 预留区号」覆盖（前置 10–19、后置 30–39；负区 −10 是工作区 chip 左侧，目前由工作组 chip 占用）。owner 不在时选项回到宿主默认位置，不要求别人写兜底。
+hero 行的位置靠 CSS 配合，**行级摊平由本插件独占**（跨插件契约，内容同步自根仓 `_docs/slot-mount-points.md` 的「hero 行 order 契约」）：宿主把插件选项包进 `.heroOptions`（`margin-left:auto` 推到行尾），盒内的 `order` 出不了盒，所以本包把该 div 摊平成 `display: contents`（无边框/内距/底色，gap 与行同为 2px），子项直接参与行内 flex。本包只做两件 owner 的事：摊平（上）与模式选择器区号（20，行内唯一能动的宿主件）；本入口的前区区号（10）在自己根元素 `.wrap` 上自声明。**跨界区号各条目自声明**，本包不替别人发默认区（渲染器每条目套的 `[data-slot-item]` contents Anchor 会把 `[data-slot] > *` 拦在根元素之外，实测失效过）：其它插件在自己根元素上写区号（双类名，或根类跨槽共用时「槽位 + 自有类」）——默认区 30（模式右侧）、前区 10、负区 −10（工作区 chip 左侧，目前由工作组 chip 占用）；槽位 order 只定同区内先后。owner 不在时没有摊平，选项回到 `.heroOptions` 盒内（模式右侧），各条目区号在盒内仍生效。
 
 **只在 DSH 桌面客户端里注册**：系统目录框开在 Host 屏幕上，浏览器（含远程入口）里不出现这个入口。
 
@@ -220,7 +220,7 @@ body {
 > ⚠️ **挪动 hero 行的位置会把同槽其它插件的条目一起带走**
 > 症状：入口做成「紧贴工作区 chip」时，同槽其它插件条目跟着前移/后移，页面顺序变成「工作区 chip → 本入口 → 档位 chip → 模式选择器」。
 > 根因：宿主把 `conversation.hero.options` 包在 `.heroOptions` 盒子里（`margin-left:auto` 推到行尾），盒内条目的 `order` 出不了盒；「`margin-left:0` + 把 agentPreset 推到 `order:1`」会让整个盒子先于模式选择器，盒内所有条目一起前移。
-> 正解：`display:contents` 摊平该 div（无自身视觉，gap 与行同为 2px），子项直接参与行内 flex；然后按区号契约排：本入口 `order:10`（`.wrap.wrap` 双类名自例外），模式选择器 `20`，其余插件条目**一律默认 `30`**、块内由槽位 order 排——不再用 `:not(...)` 分类别人的条目（多个插件互相覆盖就是从这里开始的）。见「本机专用入口」（区号契约的完整副本在该节）。
+> 正解：`display:contents` 摊平该 div（无自身视觉，gap 与行同为 2px），子项直接参与行内 flex；跨界区号各条目自声明（本入口前区 `10` 写在自己根元素上、模式选择器 `20` 由本包作为摊平 owner 定，其余条目的默认区 `30` 与工作组标记负区 `−10` 各自在其根元素上写），同区内先后由槽位 order 决定。owner 不替别人发默认区：渲染器给每个 list 条目套 `display:contents` 的 `[data-slot-item]` Anchor，owner 的 `[data-slot="conversation.hero.options"] > *` 命中的是 Anchor 而非条目根元素、`order` 落在无盒子的元素上等于没写（实测失效：默认区条目全落回 0、挤到前区与模式左侧）。见「本机专用入口」（区号契约的完整副本在该节）。
 
 > ⚠️ **媒体元素不会跟随登录跳转：文件流未登录必须回 401**
 > 症状：会话过期后视频/音频只剩空白或「无法播放」，网络面板里是 302 到登录页，错误里没有任何可诊断信息。

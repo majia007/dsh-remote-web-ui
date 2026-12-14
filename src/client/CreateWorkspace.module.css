@@ -3,23 +3,24 @@
  * 四档变量（同一 bundle 一起注入），颜色只引用宿主 token + CSS 系统色兜底。
  */
 
-/* 新会话行：宿主把插件选项包进 .heroOptions（flex + margin-left:auto，推到行尾），
- * 盒内的 order 出不了盒。行级排布归本插件独占（契约见根 _docs/slot-mount-points.md
- * 的「hero 行 order 契约」）：把它摊平成 display:contents（该 div 无边框/内距/底色，
- * 唯一的 gap 2px 与行一致），槽内条目自此直接参与行内 flex。这里只定三个区号——
- *   工作区 chip（宿主默认 0）→ 本入口（10）→ 模式选择器（20）→ 其它插件条目（默认 30）。
- * 其它插件要换区时只在自己的根元素上用「双类名 + 预留区号（10–19 / 30–39）」覆盖；
- * 不要在这里逐个分类，也不要写 :not(...) 去碰别人的条目。块内先后由槽位 order 决定
- * （并列时按注册顺序 = DOM 序），所以同一段里不要指望并列号。 */
+/* 新会话行（hero）：宿主把插件选项包进 .heroOptions（flex + margin-left:auto，推到行尾），
+ * 盒内的 order 出不了盒。跨界排布分两层（契约见根 _docs/slot-mount-points.md 的
+ * 「hero 行 order 契约」）：槽位 order 只定同区条目的先后（宿主渲染器按它排 DOM 序）；
+ * CSS 区号定跨界位置（负区 −10 → 前区 10 → 模式 20 → 默认区 30），由每个条目在自己
+ * 根元素上自声明。本包作为摊平 owner 只做两件别人做不了的事：把 .heroOptions 摊成
+ * display:contents（该 div 无边框/内距/底色，唯一的 gap 2px 与行一致），条目根元素
+ * 自此直接参与行内 flex；以及给模式选择器定区号 20（行内唯一能动的宿主件，工作区
+ * chip 没有槽位外壳、定不了序）。默认区不再由本包 blanket 发号：渲染器给每个 list
+ * 条目套一层 display:contents 的 [data-slot-item] Anchor，`[data-slot] > *` 命中的
+ * 是 Anchor 而非条目根元素（order 落在无盒子的元素上等于没写，实测失效过）——
+ * 区号住在条目自己的类上，根元素被套多少层 contents 都还是行内 flex 项。
+ * 其它插件要换区时只在自己的根元素上写区号（双类名，或根类与别的槽共用时用
+ * 「槽位 + 自有类」），不要选 .heroOptions 或其父层。 */
 div:has(> [data-slot="conversation.hero.options"]) {
   display: contents;
 }
 
-/* 默认区：所有插件条目落在模式选择器右侧。 */
-[data-slot="conversation.hero.options"] > * {
-  order: 30;
-}
-
+/* 模式选择器（宿主件）：夹在前区与默认区之间。 */
 [data-slot="conversation.hero.agentPreset"] > * {
   order: 20;
 }
@@ -29,10 +30,7 @@ div:has(> [data-slot="conversation.hero.options"]) {
   align-items: center;
   gap: 6px;
   min-width: 0;
-}
-
-/* 唯一的自例外：双类名压过上面的默认规则（同特异性时胜负取决于样式注入顺序，不可依赖）。 */
-.wrap.wrap {
+  /* 前区自声明：紧贴工作区 chip（模式选择器 20 的左侧）。没有摊平时只在盒内生效。 */
   order: 10;
 }
 
