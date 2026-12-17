@@ -9,8 +9,8 @@
  * Registered on every page, the `dsh-app://` desktop shell included: that shell
  * forwards this root-relative stream (measured: 200, and 206 with
  * `content-range` for a `Range` request), so a media element plays there too.
- * The entry-scoped half is the download control, not this body — see
- * `DownloadAction.tsx` and `detectRemoteEntry`.
+ * The entry-scoped half is the toolbar controls, not this body — see
+ * `OpenInWindowAction.tsx`, `DownloadAction.tsx` and `detectRemoteEntry`.
  */
 import { useState, type ReactNode } from 'react'
 import { fileRouteUrl, mediaKindOf, parseSessionFileAddress } from '../shared.ts'

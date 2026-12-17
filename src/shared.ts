@@ -20,7 +20,41 @@ export const VIDEO_EXTENSIONS = ['mp4', 'm4v', 'mov', 'webm', 'mkv', 'avi', 'flv
 /** Audio suffixes this plugin can stream to a browser `<audio>`. */
 export const AUDIO_EXTENSIONS = ['mp3', 'wav', 'flac', 'ogg', 'm4a', 'aac', 'wma', 'opus'] as const
 
-/** Content types a browser can play inline; everything else downloads as bytes. */
+/**
+ * Content types a browser displays inline; everything else streams as
+ * `application/octet-stream`, which the browser can only save.
+ *
+ * Text and source files are served as `text/plain` so they are shown, never
+ * executed. HTML and SVG are the only active document types kept renderable —
+ * the file route pairs them with `INLINE_SANDBOX_CSP` because the stream lives
+ * on the plugin's own origin, where an unsandboxed document could call the DSH
+ * API with the signed-in session. Unknown suffixes stay octet-stream so they
+ * are never sniffed as active content.
+ */
+const TEXT_MIME = 'text/plain; charset=utf-8'
+
+/** Source and plain-text suffixes a browser can show as text. */
+const TEXT_EXTENSIONS: readonly string[] = [
+  'txt', 'log', 'md', 'markdown', 'json', 'jsonc', 'csv', 'tsv', 'xml',
+  'yaml', 'yml', 'toml', 'ini', 'cfg', 'conf', 'env', 'properties',
+  'css', 'scss', 'less', 'js', 'mjs', 'cjs', 'jsx', 'ts', 'tsx', 'mts', 'cts',
+  'py', 'rb', 'go', 'rs', 'java', 'kt', 'kts', 'c', 'h', 'cc', 'cpp', 'cxx', 'hpp', 'hh',
+  'cs', 'php', 'sh', 'bash', 'zsh', 'fish', 'ps1', 'bat', 'cmd', 'lua', 'r', 'swift', 'dart',
+  'vue', 'svelte', 'tex', 'sql', 'graphql', 'gql', 'diff', 'patch',
+]
+
+/** Active document suffixes that must be sandboxed when rendered inline. */
+const ACTIVE_DOCUMENT_EXTENSIONS: readonly string[] = ['html', 'htm', 'svg']
+
+/**
+ * CSP for inline HTML/SVG: opaque origin, no scripts, no plugins.
+ *
+ * Without it an opened file runs in the plugin's origin and could call the
+ * proxied DSH API with the reader's cookies.
+ */
+export const INLINE_SANDBOX_CSP = "sandbox; script-src 'none'; object-src 'none'"
+
+/** Content type per suffix for files a browser can display inline. */
 const MIME_BY_EXTENSION: Readonly<Record<string, string>> = {
   mp4: 'video/mp4',
   m4v: 'video/mp4',
@@ -39,6 +73,21 @@ const MIME_BY_EXTENSION: Readonly<Record<string, string>> = {
   aac: 'audio/aac',
   wma: 'audio/x-ms-wma',
   opus: 'audio/ogg',
+  // images the built-in preview renders; SVG is sandboxed like HTML
+  png: 'image/png',
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  gif: 'image/gif',
+  webp: 'image/webp',
+  bmp: 'image/bmp',
+  ico: 'image/x-icon',
+  svg: 'image/svg+xml',
+  // documents
+  pdf: 'application/pdf',
+  // active web documents — safe only with INLINE_SANDBOX_CSP
+  html: 'text/html; charset=utf-8',
+  htm: 'text/html; charset=utf-8',
+  ...Object.fromEntries(TEXT_EXTENSIONS.map(extension => [extension, TEXT_MIME])),
 }
 
 /**
@@ -71,6 +120,24 @@ export function mediaKindOf(path: string): 'video' | 'audio' | undefined {
  */
 export function mimeTypeOf(path: string): string {
   return MIME_BY_EXTENSION[extensionOf(path)] ?? 'application/octet-stream'
+}
+
+/**
+ * Whether a browser can display the file inline, so a new-window view is useful.
+ * @param path - decoded path or bare filename.
+ * @returns true when the suffix maps to a displayable content type.
+ */
+export function inlineViewableOf(path: string): boolean {
+  return mimeTypeOf(path) !== 'application/octet-stream'
+}
+
+/**
+ * The sandboxing CSP for an inline document response, if the type needs one.
+ * @param path - decoded path or bare filename.
+ * @returns `INLINE_SANDBOX_CSP` for HTML/SVG, undefined for everything else.
+ */
+export function inlineSandboxCspOf(path: string): string | undefined {
+  return ACTIVE_DOCUMENT_EXTENSIONS.includes(extensionOf(path)) ? INLINE_SANDBOX_CSP : undefined
 }
 
 /** One file stream request as the client half writes it. */

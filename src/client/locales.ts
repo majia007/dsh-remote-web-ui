@@ -49,6 +49,7 @@ export const zh = {
   mediaNoAddress: '无法解析这个文件的位置。',
   mediaPlayFailed: '浏览器无法播放这个文件，可以下载后用本机播放器打开。',
   download: '下载文件',
+  openInNewWindow: '新窗口打开',
 } as const
 
 /** English. */
@@ -97,6 +98,7 @@ export const en = {
   mediaNoAddress: 'Could not resolve this file location.',
   mediaPlayFailed: 'The browser cannot play this file; download it and open it locally.',
   download: 'Download',
+  openInNewWindow: 'Open in new window',
 } as const
 
 /** Locale namespace owned by this plugin. */

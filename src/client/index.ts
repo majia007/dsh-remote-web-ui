@@ -1,8 +1,11 @@
 /**
  * Remote access plugin, browser half.
  *
- * Two surfaces:
+ * Surfaces:
  * - the Web Settings page (`settings.section`) reading the Host settings API;
+ * - video/audio document previews (`documentPreviews`), registered on every page;
+ * - on the plugin's own remote entry only: the preview toolbar's new-window and
+ *   download controls;
  * - a desktop-client-only quick entry that opens the Windows folder chooser,
  *   creates the picked directory as a Workspace, and switches to it.
  *
@@ -19,6 +22,7 @@ import { API_PREFIX, AUDIO_EXTENSIONS, VIDEO_EXTENSIONS } from '../shared.ts'
 import { CreateWorkspaceEntry } from './CreateWorkspace.tsx'
 import { DownloadAction } from './DownloadAction.tsx'
 import { MediaPreview } from './MediaPreview.tsx'
+import { OpenInWindowAction } from './OpenInWindowAction.tsx'
 import { RemoteAccessNavIcon } from './SectionIcon.tsx'
 import { createApi, RemoteAccessSection } from './SettingsTab.tsx'
 import { en, LOCALE_NS, zh } from './locales.ts'
@@ -82,13 +86,13 @@ export function apply(ctx: Context): void {
   applyMediaPreview(ctx, t)
 
   if (!inDesktopClient()) {
-    // 下载入口只给插件的公开入口：那是唯一缺「把文件拿到手」这条路的地方。
-    // 本机桌面与本机浏览器都有宿主的打开方式，不加这一枚按钮。
+    // 新窗口打开与下载入口只给插件的公开入口：那是唯一缺「把文件拿到手 / 用浏览器
+    // 打开」这条路的地方。本机桌面与本机浏览器都有宿主的打开方式，不加这两枚按钮。
     // 探测是异步的：插件可能在这期间卸载，卸载后不能再往已失效的 ctx 上注册槽位。
     let disposed = false
-    ctx.effect(() => () => { disposed = true }, 'remote-web-ui: download probe')
+    ctx.effect(() => () => { disposed = true }, 'remote-web-ui: file actions probe')
     void detectRemoteEntry().then((remote) => {
-      if (remote && !disposed) applyDownload(ctx, t)
+      if (remote && !disposed) applyFileActions(ctx, t)
     })
     return
   }
@@ -185,19 +189,29 @@ function applyMediaPreview(
 }
 
 /**
- * The download control, in the preview's toolbar, on the plugin's own entry only.
+ * The file controls in the preview's toolbar, on the plugin's own entry only:
+ * open in a new window first, then download.
  *
  * The toolbar is rendered for every file the preview opens — including one it
- * cannot render — so one control covers archives, executables, oversized
- * documents, and media alike. It stays off the desktop shell and off the host's
- * own loopback page: both already have the host's exits.
+ * cannot render — so the download control covers archives, executables,
+ * oversized documents, and media alike, while the new-window control shows for
+ * types the browser can display (the component hides itself for save-only
+ * files). Both stay off the desktop shell and off the host's own loopback page:
+ * those already have the host's exits.
  * @param ctx - client plugin context.
  * @param t - namespace-bound translate.
  */
-function applyDownload(
+function applyFileActions(
   ctx: Context,
   t: (key: string, params?: Record<string, unknown>) => string,
 ): void {
+  // 同一 list 槽内同 order 保持注册顺序：新窗口打开排在下载左侧。
+  ctx.slots.inject('sidebar.right.tab.document.actions', () => ctx.slots.register({
+    name: 'sidebar.right.tab.document.actions',
+    id: 'remote-web-ui-open-window',
+    locale: LOCALE_NS,
+    inject: () => ({ t }),
+  }, OpenInWindowAction))
   ctx.slots.inject('sidebar.right.tab.document.actions', () => ctx.slots.register({
     name: 'sidebar.right.tab.document.actions',
     id: 'remote-web-ui-download',
@@ -212,8 +226,8 @@ function applyDownload(
  * The same `/state` route is mounted twice, and only the listener mount answers
  * `entry: 'remote'` — a page loaded from the host's loopback port can tell the
  * two apart with nothing but a same-origin request. A failed probe means "not
- * the remote entry": the download control is an addition, never the reason a
- * page stops working.
+ * the remote entry": the file controls are an addition, never the reason a page
+ * stops working.
  * @returns true when this page is served by the plugin entry.
  */
 async function detectRemoteEntry(): Promise<boolean> {

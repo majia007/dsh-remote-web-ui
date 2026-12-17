@@ -9,13 +9,18 @@
  * bytes stay on the host, one window at a time, and `Range` is answered so
  * `<video>`/`<audio>` can seek.
  *
+ * The same URL also backs the preview toolbar's download and new-window
+ * controls: `download=1` switches the disposition, while a plain request is
+ * rendered inline by the browser (with a sandboxing CSP for active document
+ * types — see `inlineSandboxCspOf`).
+ *
  * Admission is deliberately NOT this module's business: the plugin listener
  * checks its own session before calling in, and the host mount walks the
  * connection fence. Both are already authenticated callers, which is why the
  * only gate left here is the workspace resolver (`open`).
  */
 import type { IncomingMessage, ServerResponse } from 'node:http'
-import { baseNameOf, mimeTypeOf } from '../shared.ts'
+import { baseNameOf, inlineSandboxCspOf, mimeTypeOf } from '../shared.ts'
 
 /** Largest window read per iteration; one request holds at most this much memory. */
 const CHUNK_BYTES = 2 * 1024 * 1024
@@ -166,6 +171,12 @@ export async function handleFileRequest(
       'cache-control': 'private, no-store',
       'content-disposition': contentDisposition(query.download ? 'attachment' : 'inline', name),
       'x-content-type-options': 'nosniff',
+    }
+    // 内联的 HTML/SVG 在插件同源下渲染；沙箱头阻止脚本带着登录会话调用 DSH API。
+    // 下载响应不会被当作文档渲染，不需要这层。
+    if (!query.download) {
+      const sandbox = inlineSandboxCspOf(query.path)
+      if (sandbox !== undefined) headers['content-security-policy'] = sandbox
     }
     const range = parseRange(request.headers.range, source.size)
     if (range === 'unsatisfiable') {

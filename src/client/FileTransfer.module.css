@@ -1,6 +1,6 @@
 /*
- * 远程入口的文件播放与下载控件。字号走共享四档变量（tokens.module.css，
- * 同一 bundle 一起注入），颜色只引用宿主 token + CSS 系统色兜底。
+ * 远程入口的文件播放与工具栏控件（新窗口打开、下载）。字号走共享四档变量
+ * （tokens.module.css，同一 bundle 一起注入），颜色只引用宿主 token + CSS 系统色兜底。
  */
 
 /* 媒体容器：占满预览正文区，播放器居中。下载按钮在预览工具栏里，不在正文。 */
@@ -28,9 +28,10 @@
   background: transparent;
 }
 
-/* 预览工具栏里的下载按钮：与宿主同排工具按钮同几何（28px 方形 + 15px 字形 + radius-sm，
+/* 预览工具栏里的文件操作按钮：与宿主同排工具按钮同几何（28px 方形 + 15px 字形 + radius-sm，
    颜色用 secondary；见 checkout packages/client/ui-sidebar-documentpreview 的
-   TextPreview.module.css `.tool` 与 ui-primitives Button.module.css `.sm`）。 */
+   TextPreview.module.css `.tool` 与 ui-primitives Button.module.css `.sm`）。
+   相邻条目在宿主的 `.externalActions` flex 里没有 gap，用两侧 1px 外边距隔开。 */
 .toolButton {
   display: inline-flex;
   flex: none;
@@ -38,6 +39,7 @@
   justify-content: center;
   width: 28px;
   height: 28px;
+  margin-inline: 1px;
   padding: 0;
   border: 0;
   border-radius: var(--dsw-radius-sm, 6px);

@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'
 import { contentDisposition, handleFileRequest, parseRange } from '../src/host/file-route.ts'
-import { FILE_PREFIX } from '../src/shared.ts'
+import { FILE_PREFIX, INLINE_SANDBOX_CSP } from '../src/shared.ts'
 
 /** Enough bytes to force more than one internal read window. */
 const PAYLOAD = Buffer.alloc(3 * 1024 * 1024 + 17, 7)
@@ -148,6 +148,51 @@ test('download requests switch the disposition to attachment', async () => {
   assert.equal(response.statusCode, 200)
   assert.match(response.headers['content-disposition'], /^attachment;/u)
   assert.equal(response.headers['content-type'], 'application/octet-stream')
+})
+
+test('inline requests carry displayable content types and sandbox active documents', async () => {
+  const cases = [
+    ['photo.png', 'image/png'],
+    ['report.pdf', 'application/pdf'],
+    ['notes.txt', 'text/plain; charset=utf-8'],
+    ['main.ts', 'text/plain; charset=utf-8'],
+    ['page.html', 'text/html; charset=utf-8'],
+    ['icon.svg', 'image/svg+xml'],
+    ['clip.mp4', 'video/mp4'],
+  ]
+  for (const [path, contentType] of cases) {
+    const response = new FakeResponse()
+    await handleFileRequest(depsFor(PAYLOAD), new FakeRequest(streamUrl(path)), response)
+    assert.equal(response.statusCode, 200, path)
+    assert.equal(response.headers['content-type'], contentType, path)
+    assert.match(response.headers['content-disposition'], /^inline;/u, path)
+    assert.equal(response.headers['x-content-type-options'], 'nosniff', path)
+  }
+
+  // 活动文档（HTML/SVG）在插件同源下内联渲染必须带沙箱，脚本不能带会话调用 DSH API。
+  for (const path of ['page.html', 'icon.svg']) {
+    const response = new FakeResponse()
+    await handleFileRequest(depsFor(PAYLOAD), new FakeRequest(streamUrl(path)), response)
+    assert.equal(response.headers['content-security-policy'], INLINE_SANDBOX_CSP, path)
+  }
+  for (const path of ['photo.png', 'report.pdf', 'notes.txt', 'clip.mp4']) {
+    const response = new FakeResponse()
+    await handleFileRequest(depsFor(PAYLOAD), new FakeRequest(streamUrl(path)), response)
+    assert.equal(response.headers['content-security-policy'], undefined, path)
+  }
+  // 不在白名单里的活动文档后缀按字节流回（浏览器不会有可执行文档上下文），也不加沙箱头。
+  for (const path of ['page.xhtml', 'archive.mhtml', 'icon.svgz']) {
+    const response = new FakeResponse()
+    await handleFileRequest(depsFor(PAYLOAD), new FakeRequest(streamUrl(path)), response)
+    assert.equal(response.headers['content-type'], 'application/octet-stream', path)
+    assert.match(response.headers['content-disposition'], /^inline;/u, path)
+    assert.equal(response.headers['content-security-policy'], undefined, path)
+  }
+  // 下载响应不会被当作文档渲染，不需要沙箱头。
+  const download = new FakeResponse()
+  await handleFileRequest(depsFor(PAYLOAD), new FakeRequest(streamUrl('page.html', '&download=1')), download)
+  assert.match(download.headers['content-disposition'], /^attachment;/u)
+  assert.equal(download.headers['content-security-policy'], undefined)
 })
 
 test('every file type downloads: unknown, extensionless, executable and media alike', async () => {
