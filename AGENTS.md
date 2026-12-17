@@ -2,7 +2,7 @@
 
 给本机 DSH 加一个带独立密码的 Web 入口：插件自己监听一个可配置的本地端口（默认回环，默认值归代码常量），自己登录，再把请求反向代理到 DSH 的随机回环端口。插件不提供公网访问渠道、自身不经过中转服务器，也没有账号体系；隧道、域名、TLS 与访问控制由部署方自备。
 
-**权限与作用边界**：只开一个自己的本地监听端口（地址与端口归设置页，默认回环）、读写 `$DSH_HOME/remote-web-ui.json`、在 Host 的 `webServer` 上注册两条前缀路由（`/remote-web-ui/api` 供本机设置页调用，`/remote-web-ui/file` 供页面播放与下载），并由插件自己的监听器在插件会话校验后提供同一套 API 与文件流（供远程浏览器）；文件内容经宿主的 `workspaceFiles` / `fs` 服务读取，可读范围就是宿主 fs 后端能读的文件（不只会话工作区，见「远程文件流」）。另在**自己的 bundle patch 层**给 `connection` 行追加一个 remote-authority 条目（`trustedHosts`），让宿主的目录选择器自己解析成 browse（见「远端创建工作区」）。不改 profile 官方行，不碰监听绑定，不读会话记录。
+**权限与作用边界**：只开一个自己的本地监听端口（地址与端口归设置页，默认回环）、读写 `$DSH_HOME/remote-web-ui.json`、在 Host 的 `webServer` 上注册两条前缀路由（`/remote-web-ui/api` 供本机设置页调用，`/remote-web-ui/file` 供页面播放、新窗口打开与下载），并由插件自己的监听器在插件会话校验后提供同一套 API 与文件流（供远程浏览器）；文件内容经宿主的 `workspaceFiles` / `fs` 服务读取，可读范围就是宿主 fs 后端能读的文件（不只会话工作区，见「远程文件流」）。另在**自己的 bundle patch 层**给 `connection` 行追加一个 remote-authority 条目（`trustedHosts`），让宿主的目录选择器自己解析成 browse（见「远端创建工作区」）。不改 profile 官方行，不碰监听绑定，不读会话记录。
 
 ## 为什么外部域名不需要 trustedHosts / 启动 token
 
@@ -26,16 +26,17 @@ DSH 的 `/api` 栅栏（`packages/client/connection/src/api-request-trust.ts`）
 | `src/host/proxy.ts` | HTTP 与 WebSocket upgrade 的反向代理；头改写规则在这里 |
 | `src/host/state.ts` | `$DSH_HOME/remote-web-ui.json` 的读写与归一化 |
 | `src/host/api.ts` | 设置 API 的双挂载共用实现（本机 webServer 面 + 插件监听器面，仅 `nativePick` 挂载面不同）与可达地址枚举 |
-| `src/host/file-route.ts` | 远程文件流：会话作用域准入、单段 Range、下载头、分窗口回写（宿主整文件读取上限与全量 bytes 契约都不适合视频） |
+| `src/host/file-route.ts` | 远程文件流：会话作用域准入、单段 Range、内联/下载头（活动文档带沙箱 CSP）、分窗口回写（宿主整文件读取上限与全量 bytes 契约都不适合视频） |
 | `src/host/login-page.ts` | 自包含登录页 HTML（无外部资源、无内联脚本） |
-| `src/client/index.ts` | 注册 `settings.section` 页面与 `settings.section.icon` 导航图标，以及文案字典；所有页面加视频/音频预览，远程入口再探测入口身份并加下载按钮 |
+| `src/client/index.ts` | 注册 `settings.section` 页面与 `settings.section.icon` 导航图标，以及文案字典；所有页面加视频/音频预览，远程入口再探测入口身份并加新窗口打开与下载按钮 |
 | `src/client/SectionIcon.tsx` | 导航行图标（手写地球 SVG）：不注册该槽位时宿主落回设置齿轮，与「设置」本身同字形 |
 | `src/client/SettingsTab.tsx` | 配置页；只调当前 origin 的 `/remote-web-ui/api`（本机与远程入口共用同一实现，后者要求插件会话）。可达地址与「外部地址」共用同一行结构（地址 / 类型标签 / 复制按钮） |
 | `src/client/MediaPreview.tsx` | 视频/音频预览体：注册进宿主 `documentPreviews`（renderer 模式），媒体元素直接指向文件流；桌面与浏览器都注册，失败时用同一 URL 探一次把 HTTP 状态显示出来 |
 | `src/client/DownloadAction.tsx` | 预览工具栏（`sidebar.right.tab.document.actions`）的下载按钮：所有文件可用，只在插件的公开入口注册 |
+| `src/client/OpenInWindowAction.tsx` | 同槽的新窗口打开按钮：流 URL 以 `target="_blank"` 打开，仅浏览器可内联显示的类型（`inlineViewableOf`），只在插件的公开入口注册 |
 | `src/client/CreateWorkspace.tsx` | 桌面客户端专用的「选择文件夹…」入口（`conversation.hero.options`，紧贴工作区 chip）：弹 Host 的 Windows 系统目录框 → `workspaces.create({path})` → `uiWorkspace.startSession`；非桌面客户端不注册 |
 | `src/host/native-pick.ts` | PowerShell + `FolderBrowserDialog` 的系统目录框（插件 import 不到宿主 native 包，见「本机专用入口」） |
-| `src/shared.ts` | Host 与 client 共享的纯常量与纯函数：`API_PREFIX` / `FILE_PREFIX`、媒体后缀分组与 MIME、`dsh-resource://file/` 地址解析（宿主包运行期不可 require，必须本地复刻）；宿主 `parseFileAddress` 的 session 分支也在这里复刻 |
+| `src/shared.ts` | Host 与 client 共享的纯常量与纯函数：`API_PREFIX` / `FILE_PREFIX`、媒体后缀分组与内联 MIME 表、`inlineViewableOf` / `inlineSandboxCspOf` 与 `INLINE_SANDBOX_CSP`、`dsh-resource://file/` 地址解析（宿主包运行期不可 require，必须本地复刻）；宿主 `parseFileAddress` 的 session 分支也在这里复刻 |
 | `build/preset.mjs` | 复刻官方产物契约；CSS 前缀 `dsrw-` |
 | `cordis.patch.yml` | 插件行 + `connection` 行的 `trustedHosts` 追加（表达式保留命令行 `--trusted-host`）：官方 `directory-picker` 据此解析成 browse，不接管它的启停 |
 
@@ -104,22 +105,23 @@ listening on http://<已配置地址>:<端口>
 - 内部 cookie 有短暂缓存（时长归常量），端口变化即重取；DSH Host 重启后端口变，第一次请求会自动换新的。
 - `/remote-web-ui/api*` 与 `/remote-web-ui/file*` 由插件在公开监听器上就地处理（前者要求插件会话，后者未登录回 401 而不是登录跳转）：**都不转发给上游 DSH**；其余 `/remote-web-ui/*` 按普通路径代理，由上游自行响应。
 
-## 远程文件流（视频预览与下载）
+## 远程文件流（视频预览、新窗口打开与下载）
 
-桌面里右侧预览对视频、音频、压缩包只给「用系统应用打开」——那是 `ui-open-in-app` 注册在空状态槽 `sidebar.right.tab.document.unpreviewable`（以及预览工具栏 `sidebar.right.tab.document.actions`）里、把文件交给 Host 屏幕上系统应用的出口。远端浏览器点它既看不到结果也拿不到文件，这正是本插件要补的那一块。两个能力现在**分开放**：视频/音频预览对所有页面开放（含桌面壳），下载按钮只在插件的公开入口出现。
+桌面里右侧预览对视频、音频、压缩包只给「用系统应用打开」——那是 `ui-open-in-app` 注册在空状态槽 `sidebar.right.tab.document.unpreviewable`（以及预览工具栏 `sidebar.right.tab.document.actions`）里、把文件交给 Host 屏幕上系统应用的出口。远端浏览器点它既看不到结果也拿不到文件，这正是本插件要补的那一块。三个能力**分开放**：视频/音频预览对所有页面开放（含桌面壳）；**新窗口打开**与**下载**两枚工具栏按钮只在插件的公开入口出现。
 
-- Host `src/host/file-route.ts`：`GET/HEAD {FILE_PREFIX}?session=<id>&path=<解码后路径>&download=1`。作用域由本插件自己拼：宿主 `workspaceFiles` 在插件上下文里只暴露 `@Remote` 方法面，`scopeOf` 不在（真机日志 `scopeOf:undefined stat:function`），所以走 `sessions.get(sessionId)` + `sandboxPolicy.resolve({session}).workspaceRoot`（live 会话），拿不到 live 会话时退到 `sandboxPolicy.workspaceRoot`；再 `workspaceFiles.stat({sessionId, workspaceRoot}, path)` 准入（绝对路径与工作区相对路径都走它，非普通文件由它拒），随后用 `fs.resolve(absolutePath)` 拿后端句柄、`fs.readByteRange` 分窗口流式回写。只认单段 `Range`（206 + `content-range`，越界 416）；多段与非法 `Range` 忽略、按整文件 200 回；`download=1` 切 `attachment`，文件名同时给 ASCII `filename` 与 RFC 5987 `filename*`（中文名不丢）。窗口大小就是单请求的内存上界，见 `file-route.ts` 的常量与注释。
+- Host `src/host/file-route.ts`：`GET/HEAD {FILE_PREFIX}?session=<id>&path=<解码后路径>&download=1`。作用域由本插件自己拼：宿主 `workspaceFiles` 在插件上下文里只暴露 `@Remote` 方法面，`scopeOf` 不在（真机日志 `scopeOf:undefined stat:function`），所以走 `sessions.get(sessionId)` + `sandboxPolicy.resolve({session}).workspaceRoot`（live 会话），拿不到 live 会话时退到 `sandboxPolicy.workspaceRoot`；再 `workspaceFiles.stat({sessionId, workspaceRoot}, path)` 准入（绝对路径与工作区相对路径都走它，非普通文件由它拒），随后用 `fs.resolve(absolutePath)` 拿后端句柄、`fs.readByteRange` 分窗口流式回写。只认单段 `Range`（206 + `content-range`，越界 416）；多段与非法 `Range` 忽略、按整文件 200 回；`download=1` 切 `attachment`，文件名同时给 ASCII `filename` 与 RFC 5987 `filename*`（中文名不丢）。不带 `download` 时回 `inline` 与按后缀映射的 `Content-Type`（媒体、常见图片、PDF 各按自己的 MIME；文本/源码为 `text/plain; charset=utf-8`）；**HTML/HTM/SVG 额外带 `Content-Security-Policy: sandbox; script-src 'none'; object-src 'none'`**（见下与坑库）。PDF 有意不沙箱：交给浏览器内置查看器，加 `sandbox` 是否影响查看器未验证，不贸然加。其它活动文档后缀（`xhtml` / `mhtml` / `svgz` 等）不在白名单，落 `application/octet-stream`；未知后缀同样是 `application/octet-stream`。窗口大小就是单请求的内存上界，见 `file-route.ts` 的常量与注释。
 - **契约依据（DSH 升级后按 checkout 复核）**：媒体体拿的 `resourceAddress` 来自 `DocumentBodyOwner`（`packages/client/ui-sidebar-documentpreview/src/client/document/contract.ts`），下载按钮的 `sessionId` 是 session 作用域槽位的标准 props（`packages/client/ui-slots/src/index.ts` 的 `SessionStandardProps`，由 ui-session 合并声明）；宿主 `parseFileAddress` 的 session 分支由 `src/shared.ts` 本地复刻（`packages/util/workspace-path/src/file-address.ts`，宿主包运行期 require 不到）；`FsInfo.type` 的取值与 `readByteRange(target, range, signal?)` 在 `packages/fs/fs/src`。
 - 两个挂载面共用实现：插件监听器在**插件会话校验后**就地处理；DSH `webServer` 的 `prefix` 路由先过 `admissionStatus`。client 一律用根相对 URL，所以「远程入口」与「同机浏览器」不需要判别自己跑在哪个入口。
 - **可读范围 = 宿主的 fs 权限面**：`workspaceFiles.stat` 的契约原文是 `files outside it are allowed`（checkout `packages/api/workspace-files/src/index.ts` 的 `stat` / `readBytes`），所以登录后的远程用户能读 Host 上 fs 后端可读的任意文件，不只是会话工作区里的。这是**有意保留**的口径（与宿主自己的预览读取一致，也让技能文件、全局 `AGENTS.md` 这类工作区外的路径能预览）。**否决过**「收窄到会话工作区」：宿主契约不支持这个过滤，自己按 realpath 前缀拦会拒掉上面那类合法预览，还得另造一套与宿主不一致的规则。
 - 为什么不用宿主读取、也不去调大它的上限：`workspaceFiles.readBytes` 的无 range 读取受 `maxFileBytes` 上限，且渲染器契约里二进制只有「完整字节」一种形态（`DocumentContent` 的 `bytes`）——两件事都不适合视频。那个上限**可以**用 profile patch 覆盖（`- id: workspace-files` + `config: {...}`；`vendor/include/src/patch.ts` 对 override 是整值赋值，`name` 可选校验），但它的语义就是「整份文件读进内存」，调大只是抬高内存与传输代价。流式通道不经过它，所以视频/下载的任何大小都不需要改这个配置。
 - Client `src/client/MediaPreview.tsx`：向 `documentPreviews` 注册视频/音频实现（`priority:'extension'`、`binaryExtensions` 与扩展名同列表、`loading:'renderer'`），**桌面壳与浏览器都注册**。renderer 模式让 body 自选数据源：`<video src={FILE_PREFIX?...}>`——桌面壳的 `dsh-app://` 页面会把根相对路径转发到 Host，实测 `<video>` 能加载元数据，所以本地也能播。它**不调** `loaded()`：没有可报的版本，owner 的 `hasContent` 保持 false 不影响渲染，改由媒体元素自己报告错误；失败时用同一 URL 再 `fetch` 一次 `Range: bytes=0-1`，把 `HTTP <状态> <content-type>` 显示出来（媒体元素自身不带状态码）。
 - 下载按钮 `src/client/DownloadAction.tsx`：挂 `sidebar.right.tab.document.actions`（预览工具栏，与宿主的「在应用中打开」同一排），对所有文件可用——包括不可预览的压缩包/可执行文件/超上限文档，那个空状态的工具栏也由同一 owner 渲染。**只在公开入口注册**：client 启动时 `GET /remote-web-ui/api/state` 读 `entry`，只有 `'remote'` 才注册（`ApiMount` 两个挂载面分别写 `host` / `remote`）。不要用端口、协议或 origin 猜入口身份。
-- **联动（记住）**：这些后缀本在宿主 `unviewable.ts` 的清单里，而 `TextPreview` 只在 `selected === undefined && unviewable` 时渲染那个空状态——**一旦有实现匹配，宿主的「不可预览」就消失**。因此播放器不能依赖那套空状态里的入口：下载改挂工具栏（工具栏在正常预览、失败态、不可预览空状态三处都渲染）。
-- 两个能力的可见面不同，**不要混成一条规则**：视频/音频预览全端注册（桌面壳实测能播）；下载按钮只认插件的公开入口。入口身份一律用 `/state` 的 `entry` 判定（见上），不要用端口、origin 或「路由不可达」之类的理由去推——桌面壳的根相对路径本来就能转发到 Host。
+- 新窗口打开 `src/client/OpenInWindowAction.tsx`：同一工具栏槽、同一公开入口门禁，与下载同排且排在下载左侧（同一 list 槽同 order 按注册序）。`<a target="_blank" rel="noopener noreferrer">` 指向不带 `download` 的流 URL，用锚点不用 `window.open`：不触发弹窗拦截、保留中键/右键菜单语义，新标签页还是新窗口由浏览器决定。**只对浏览器可内联显示的类型渲染**（`inlineViewableOf`）：压缩包/Office/可执行文件/未知后缀点了也只会触发下载，不显示。安全约束：文件流与 DSH 页面同源（插件监听器把请求转到 DSH 并带登录 cookie），HTML/SVG 不能裸发——不沙箱的页面脚本能带会话调 `/api`，所以路由对活动文档加沙箱 CSP，其余文本一律 `text/plain`、未知后缀保持 `octet-stream`；不要改成按内容嗅探或放宽沙箱。限制：HTML/SVG 里的相对路径资源按流 URL（`/remote-web-ui/file`）解析而不是原文件目录，所以只适合单文件静态查看，不是宿主 HTML 预览的替代品。
+- **联动（记住）**：这些后缀本在宿主 `unviewable.ts` 的清单里，而 `TextPreview` 只在 `selected === undefined && unviewable` 时渲染那个空状态——**一旦有实现匹配，宿主的「不可预览」就消失**。因此播放器不能依赖那套空状态里的入口：下载与新窗口打开都挂工具栏（工具栏在正常预览、失败态、不可预览空状态三处都渲染）。
+- 可见面不同，**不要混成一条规则**：视频/音频预览全端注册（桌面壳实测能播）；新窗口打开与下载按钮只认插件的公开入口。入口身份一律用 `/state` 的 `entry` 判定（见上），不要用端口、origin 或「路由不可达」之类的理由去推——桌面壳的根相对路径本来就能转发到 Host。
 - 依赖必须惰性获取：`workspaceFiles` / `fs` **不写进** `ctx.inject(['webServer','connection'])` 名单；取不到时文件路由 404（日志点名），设置页与监听器照旧——少一个宿主服务不能拖垮整个入口。
 
-验证：`tests/file-route.test.mjs` 覆盖 Range/416/下载头/HEAD/分块、读失败与读途中断连，`tests/shared.test.mjs` 覆盖地址解析与后缀分类，`tests/server.test.mjs` 覆盖「文件路由未登录 401 且不转发上游」。真机验收在 `README.md` 的验证步骤里，需要用户执行。
+验证：`tests/file-route.test.mjs` 覆盖 Range/416/下载头/内联 MIME 与活动文档沙箱头/HEAD/分块、读失败与读途中断连，`tests/shared.test.mjs` 覆盖地址解析、后缀分类、内联可显示判定与沙箱判定，`tests/server.test.mjs` 覆盖「文件路由未登录 401 且不转发上游」。真机验收在 `README.md` 的验证步骤里，需要用户执行。
 
 ## 远端创建工作区（让官方选择器解析成 browse）
 
@@ -163,7 +165,7 @@ hero 行的位置靠 CSS 配合，**行级摊平由本插件独占**（跨插件
 
 ## 样式与字号（本地副本）
 
-三个 CSS Modules：`src/client/SettingsTab.module.css`、`src/client/CreateWorkspace.module.css` 与 `src/client/FileTransfer.module.css`（媒体播放器与下载控件），类名前缀 `dsrw-`。设计语言以宿主 checkout 为唯一来源：视觉按名引用 `--dsw-*` token；兜底用 CSS 系统色（Canvas / CanvasText / GrayText / AccentColor 及其 color-mix），**禁止抄宿主 hex**；实心状态色块前景用 `--dsw-alias-bg-layer-3` 或 `--dsw-alias-label-primary-foreground`；`border-radius: 50%` / `999px` 等不封顶圆角必须在同一规则里配 `corner-shape: round`（宿主给 `*` 套了 `superellipse(1.5)`）；禁止 inline style 对象，样式写 `*.module.css`、构建期 lightningcss 编译、factory 求值期注入带 `data-plugin-css` 的 `<style>`；`[data-slot]` 是唯一稳定锚点，CSS Module 类名带哈希不可当契约。
+三个 CSS Modules：`src/client/SettingsTab.module.css`、`src/client/CreateWorkspace.module.css` 与 `src/client/FileTransfer.module.css`（媒体播放器与工具栏文件操作控件），类名前缀 `dsrw-`。设计语言以宿主 checkout 为唯一来源：视觉按名引用 `--dsw-*` token；兜底用 CSS 系统色（Canvas / CanvasText / GrayText / AccentColor 及其 color-mix），**禁止抄宿主 hex**；实心状态色块前景用 `--dsw-alias-bg-layer-3` 或 `--dsw-alias-label-primary-foreground`；`border-radius: 50%` / `999px` 等不封顶圆角必须在同一规则里配 `corner-shape: round`（宿主给 `*` 套了 `superellipse(1.5)`）；禁止 inline style 对象，样式写 `*.module.css`、构建期 lightningcss 编译、factory 求值期注入带 `data-plugin-css` 的 `<style>`；`[data-slot]` 是唯一稳定锚点，CSS Module 类名带哈希不可当契约。
 
 **字号响应（全插件统一）**：字号随 `--dsh-content-font-size`（标准 14px）缩放；14/15px 用设计字号，更小以用户字号为上限，更大按 `max(0, 用户字号 - 15px)` 增量上调。变量块是**生成文件** `src/client/tokens.module.css`（规范源在根仓 `_shared/css/tokens.css`，同步时加 `dsrw-` 前缀；`CSS_SHEET_ORDER` 里必须排第一，三张表都引用它）：
 
@@ -232,6 +234,16 @@ body {
 > 根因：`TextPreview` 只在 `selected === undefined && unviewable` 时渲染 `sidebar.right.tab.document.unpreviewable`；`documentPreviews` 里一旦出现匹配实现，`selected` 就是它，空状态不再渲染。注意丢的只是空状态里那一份：`ui-open-in-app` 在工具栏槽 `sidebar.right.tab.document.actions` 也注册了一份（checkout `packages/client/ui-open-in-app/src/client/index.ts`），而工具栏在正常预览、失败态、不可预览三种状态下都渲染，所以桌面壳里播不了的格式（mkv/avi/wmv/flv）仍有「在应用中打开」。
 > 正解：下载挂工具栏 `sidebar.right.tab.document.actions`（`DownloadAction.tsx`）——它在正常预览、失败态、不可预览空状态三处都由同一 owner 渲染。不要把下载入口放回 unpreviewable 槽。
 
+> ⚠️ **新窗口打开不能把 HTML/SVG 当可执行文档直接发**
+> 症状（去掉沙箱头时）：远程入口点 HTML/SVG 的「新窗口打开」，文档脚本在插件源上执行，能带着登录 cookie 调 DSH 的 `/api`；单测拿不到这种页面行为，只靠响应头断言兜。
+> 根因：文件流与 DSH 页面同源（插件监听器把请求转给上游并注入内部 cookie）；浏览器按 `text/html` / `image/svg+xml` 内联渲染就会执行文档脚本，`Content-Disposition: inline` 只是展示方式，不构成隔离。
+> 正解：`src/host/file-route.ts` 给 `html/htm/svg` 的内联响应加 `Content-Security-Policy: sandbox; script-src 'none'; object-src 'none'`（`src/shared.ts` 的 `INLINE_SANDBOX_CSP` / `inlineSandboxCspOf`）；其它文本后缀统一 `text/plain; charset=utf-8`，未知后缀保持 `application/octet-stream`，不要改成按内容嗅探或放宽沙箱。回归：`tests/file-route.test.mjs` 的「inline requests carry displayable content types and sandbox active documents」。
+
+> ⚠️ **client 已热更、Host 没重载：新窗口打开全变下载**
+> 症状：build 后远程页面立刻出现「新窗口打开」按钮，但点图片/PDF/文本都是浏览器下载而不是预览；日志有 `file stream:` 记录且不是 401。
+> 根因：client bundle 由桌面 HMR 自动重挂，Host 的 `lib/index.js` 不热更；旧 `file-route.ts` 只给音视频映射 MIME，其它类型回 `application/octet-stream` + `inline` + `nosniff`，浏览器只能下载。`$DSH_HOME/remote-web-ui.log` 的 `apply entered` 早于 `lib/` 构建时间即可确认。
+> 正解：`src/host/*` 或 `src/shared.ts` 的 MIME/响应头改动后，把 `include:remote-web-ui` 行关→开（或重启桌面）；判据是新 `apply entered`/`listening`，且实际响应头为对应 `Content-Type`（图片 `image/png`、文本 `text/plain; charset=utf-8`）而不是 `application/octet-stream`。回归：本轮实测（README.md 与 png 先变下载，重载后 206 对应 MIME）。
+
 > **文件流在 read 途中遇到客户端断开，会在已关闭的响应上写：等背压的 Promise 永不结算**
 > 症状：离线复现（真机未遇到）——客户端在 `source.read` 进行中断开、read 又不响应 signal 而照常返回时，那次请求的处理函数不返回：不崩、不报错，只是闭包一直挂着。
 > 根因：abort 只在循环顶部查，断开落在 read 途中就错过了那次检查，接下来直接进 `writeChunk`；而真实的 `ServerResponse` 关闭后 `write()` 返回 false，`drain` 与 `close` 都不再触发（实测），于是 `await` 永远挂着。媒体元素 seek 会主动取消上一个请求，这种断开并不罕见。
@@ -249,7 +261,7 @@ body {
 
 1. **先判断落在哪一半**：Host 侧路由/代理/状态 → `src/index.ts` + `src/host/*`；页面 UI → `src/client/*` + 对应 `*.module.css`；两边都要的常量与纯函数进 `src/shared.ts`（client bundle 只能内联，不能 require 宿主包）。
 2. **新增设置项**：`src/host/state.ts` 的默认值与归一化 → `ApiMount` 的挂载面差异 → 设置页表单 + `locale/*.json` 文案 → `tests/state.test.mjs`。
-3. **新增路由或媒体类型**：路由加在 `src/index.ts` 并复用 `admissionStatus`，公开监听器那一侧要单独接插件会话；媒体后缀改 `src/shared.ts` 的 `VIDEO_EXTENSIONS` / `AUDIO_EXTENSIONS`（Host 与 client 共用一份）。
+3. **新增路由或媒体类型**：路由加在 `src/index.ts` 并复用 `admissionStatus`，公开监听器那一侧要单独接插件会话；媒体后缀改 `src/shared.ts` 的 `VIDEO_EXTENSIONS` / `AUDIO_EXTENSIONS`（Host 与 client 共用一份）；「新窗口打开」可显示的类型与活动文档沙箱同在该文件的 `MIME_BY_EXTENSION` / `ACTIVE_DOCUMENT_EXTENSIONS`，前后端共用一份判定。
 4. **改宿主契约**（槽位 props、`workspaceFiles` / `fs` 面、`connection` 的 `allowsRemoteAuthorities`）：先按 checkout 复核，再改「契约依据」里的锚点，别让文档停在旧契约上。
 5. **验证**：`pnpm build && pnpm test` → 安装后按「装载与热重载」的判据看日志与路由状态码 → 真机验收步骤写进 README（由用户执行）。
 
