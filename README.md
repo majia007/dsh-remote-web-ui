@@ -201,7 +201,9 @@ TLS 可以在 frps 侧终止，也可以在前面再套一层 Nginx/Caddy。
 ```bash
 pnpm install
 pnpm build      # tsc → tsdown，产出 lib/index.js、lib/client.js、lib/types
-pnpm test       # tests/**
+pnpm test       # 默认门禁层：apply / patch / shared-vendored（读 lib/，先 build）
+pnpm run test:auth / test:server / test:files / test:pick / test:state  # 模块层：直读 src/，改哪个模块跑哪个
+pnpm run test:all  # 全量 tests/**（发版前）
 pnpm typecheck  # tsc --noEmit
 ```
 

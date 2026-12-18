@@ -62,8 +62,15 @@
     "prepack": "node build/build.mjs",
     "prepare": "node build/build.mjs",
     "typecheck": "tsc --noEmit",
-    "test": "node --test --test-force-exit --test-reporter=./scripts/test-reporter-quiet.mjs \"tests/**/*.test.mjs\"",
-    "test:verbose": "node --test --test-force-exit \"tests/**/*.test.mjs\""
+    "test": "node --test --test-force-exit --test-reporter=./scripts/test-reporter-quiet.mjs tests/apply.test.mjs tests/patch.test.mjs tests/shared-vendored.test.mjs",
+    "test:verbose": "node --test --test-force-exit tests/apply.test.mjs tests/patch.test.mjs tests/shared-vendored.test.mjs",
+    "test:all": "node --test --test-force-exit --test-reporter=./scripts/test-reporter-quiet.mjs \"tests/**/*.test.mjs\"",
+    "test:all:verbose": "node --test --test-force-exit \"tests/**/*.test.mjs\"",
+    "test:auth": "node --test --test-force-exit --test-reporter=./scripts/test-reporter-quiet.mjs tests/auth.test.mjs tests/login-page.test.mjs",
+    "test:server": "node --test --test-force-exit --test-reporter=./scripts/test-reporter-quiet.mjs tests/server.test.mjs",
+    "test:files": "node --test --test-force-exit --test-reporter=./scripts/test-reporter-quiet.mjs tests/file-route.test.mjs tests/server.test.mjs tests/shared.test.mjs",
+    "test:pick": "node --test --test-force-exit --test-reporter=./scripts/test-reporter-quiet.mjs tests/native-pick.test.mjs tests/pick-api.test.mjs",
+    "test:state": "node --test --test-force-exit --test-reporter=./scripts/test-reporter-quiet.mjs tests/state.test.mjs"
   },
   "files": [
     "lib",

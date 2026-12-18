@@ -59,11 +59,14 @@ DSH 的 `/api` 栅栏（`packages/client/connection/src/api-request-trust.ts`）
 ```bash
 pnpm install
 pnpm build
-pnpm test
+pnpm test             # 默认门禁层：apply / patch / shared-vendored（读 lib/，先 build）
+pnpm run test:auth / test:server / test:files / test:pick / test:state
+                      # 模块层：直测 src/（Node 类型擦除，不读 lib/、无需先 build），改哪个模块跑哪个
+pnpm run test:all     # 全量：tests/**（发版前或整仓回归时跑）
 ```
 
-- 输出收敛：`pnpm build`（tsdown `--logLevel warn`，干净构建零输出、警告与错误照常）与 `pnpm test`（安静 reporter，只打失败明细 + 一行汇总）默认安静；完整日志用 `pnpm run build:verbose` / `pnpm run test:verbose`。
-- 测试分两层：`tests/*.test.mjs` 直读 `src/`（Node 类型擦除）；`tests/apply.test.mjs` 加载 `lib/index.js`，用假 ctx 走完整 `apply → listen → health`。**改 `src/` 后必须先 build 再跑 apply 测试**。
+- 输出收敛：`pnpm build`（tsdown `--logLevel warn`，干净构建零输出、警告与错误照常）与 `pnpm test`（安静 reporter，只打失败明细 + 一行汇总）默认安静；完整日志用 `pnpm run build:verbose` / `pnpm run test:verbose`（后者是默认门禁层的 verbose 版，全量 verbose 用 `test:all:verbose`）。
+- **测试分层**：默认 `pnpm test` 只跑门禁层三道门禁——`tests/apply.test.mjs`（加载 `lib/index.js`，用假 ctx 走完整 `apply → listen → health` 的 Host 装配面）、`tests/patch.test.mjs`（守 patch 形态：connection 覆盖在位、官方行不被覆盖、patch 里不出现 browse/native 包名）、`tests/shared-vendored.test.mjs`（vendored 哈希、CSS 前缀与 `lib/client.js` 前缀门禁，见上「共享基础设施」）。模块逻辑测试不进默认层，改完模块在开发期跑对应模块脚本即为验证，发版前用 `test:all` 全量兜底。模块测试直读 `src/`（Node 类型擦除）；**门禁读 `lib/` 产物，改 `src/` 后必须先 build 再跑 `pnpm test`（apply 测试尤其）**。模块脚本与各功能节的对应：认证与会话→`test:auth`（`auth.ts` 密码/会话/限速 + `login-page.ts` 登录页）、监听器本体→`test:server`（`server.ts` 登录/代理调度/启停）、远程文件流→`test:files`（`file-route.ts` + `shared.ts` 的地址解析、后缀分类、内联可显示与沙箱判定）、本机专用入口→`test:pick`（系统目录框成功/取消/失败/abort + 两端挂载面差异）、状态设置→`test:state`（`state.ts` 默认值与归一化）；跨域文件在各所属模块脚本中重复列出：`tests/server.test.mjs` 同时列入 `test:server` 与 `test:files`（远程文件流节引用其「文件流未登录 401 且不转发上游」用例，其余用例属监听器面）。门禁层三文件（`apply` / `patch` / `shared-vendored`）不归任何模块脚本，只走默认层与 `test:all`；默认层 + 模块脚本并集须恒等于 `tests/**/*.test.mjs`，增删测试文件时同步改对应脚本。本包没有 `scripts/harness.mjs`，默认层不加 harness。
 - ⚠️ **Node 的类型擦除不支持构造函数参数属性**（`constructor(private readonly x: T)`）。测试直读 `src/` 时会抛 `ERR_UNSUPPORTED_TYPESCRIPT_SYNTAX`；类字段一律显式声明并在构造函数里赋值。
 - 产物检查：`lib/client.js` 里不应出现 `require("@deepseek-ai/...")`（模块表外裸 require 会在浏览器抛 `missed the module table`）；`__ModuleLoader__.load` 的 id 必须是包名。
 
@@ -161,7 +164,7 @@ hero 行的位置靠 CSS 配合，**行级摊平由本插件独占**（跨插件
 - API：`POST /remote-web-ui/api/pick-directory`（JSON body）；`mount.nativePick` 只有本机 DSH webServer 挂载面是 `true`；插件的公开监听器面固定 `false` → 404（远端即使硬调也弹不出框）。失败回 501 + 错误原文。
 - 创建后切换与宿主 `WorkspaceBrowser` 的 `onPick` 同路径；`workspaces`/`uiWorkspace` 由 ui-workspace 的 client 提供，到达顺序不保证，用 `ctx.inject(['workspaces','uiWorkspace'], …)` 等待。
 
-验证：`pnpm test` 覆盖选择器成功/取消/非零退出/abort（`tests/native-pick.test.mjs`）与两端挂载面差异（`tests/pick-api.test.mjs`）；客户端 UI 与宿主交互尚需真机截图验收。
+验证：`pnpm run test:pick` 覆盖选择器成功/取消/非零退出/abort（`tests/native-pick.test.mjs`）与两端挂载面差异（`tests/pick-api.test.mjs`）；客户端 UI 与宿主交互尚需真机截图验收。
 
 ## 样式与字号（本地副本）
 
@@ -263,7 +266,7 @@ body {
 2. **新增设置项**：`src/host/state.ts` 的默认值与归一化 → `ApiMount` 的挂载面差异 → 设置页表单 + `locale/*.json` 文案 → `tests/state.test.mjs`。
 3. **新增路由或媒体类型**：路由加在 `src/index.ts` 并复用 `admissionStatus`，公开监听器那一侧要单独接插件会话；媒体后缀改 `src/shared.ts` 的 `VIDEO_EXTENSIONS` / `AUDIO_EXTENSIONS`（Host 与 client 共用一份）；「新窗口打开」可显示的类型与活动文档沙箱同在该文件的 `MIME_BY_EXTENSION` / `ACTIVE_DOCUMENT_EXTENSIONS`，前后端共用一份判定。
 4. **改宿主契约**（槽位 props、`workspaceFiles` / `fs` 面、`connection` 的 `allowsRemoteAuthorities`）：先按 checkout 复核，再改「契约依据」里的锚点，别让文档停在旧契约上。
-5. **验证**：`pnpm build && pnpm test` → 安装后按「装载与热重载」的判据看日志与路由状态码 → 真机验收步骤写进 README（由用户执行）。
+5. **验证**：`pnpm build && pnpm test`（门禁层）+ 对应模块脚本（发版前 `test:all`）→ 安装后按「装载与热重载」的判据看日志与路由状态码 → 真机验收步骤写进 README（由用户执行）。
 
 ## 已知待优化
 
