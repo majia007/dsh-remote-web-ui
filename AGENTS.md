@@ -45,7 +45,7 @@ pnpm run test:all     # 全量：tests/**
 
 - **安装**：`plugin_manager` 的 `install_bundle` 指向本目录，返回 `application: applied` 即生效（Host 启动后跑完 `apply`）。
 - **判据用 `apply` 副作用，不用 `fiberPhase`**：查 `$DSH_HOME/remote-web-ui.log`（正常见 `apply entered` → `services resolved` → `start requested` → `listening on http://...` 或 `disabled: not listening`）、`/remote-web-ui/api` 状态码（401/200 在，404 未注册）与设置页分区。只看到 `apply entered` / `services resolved` 说明 `webServer` / `connection` 没就绪；有 `binding` 无 `listening` 说明端口绑定失败。
-- **路由栅栏**：本机 `/remote-web-ui/api` 先过 `admissionStatus`（`ctx.connection.admit`，401/403/503 直接回，POST 才读 JSON）；`admit` 自 rc.1 起存在且移除 `requestRejection` 后仅剩它，故 `engines.dsh` 下限不变，宿主 `webServer` 默认认证不替代这条语义判断。公开监听器另走插件会话 cookie，两条认证面勿混。
+- **路由栅栏**：本机 `/remote-web-ui/api` 先过 `admissionStatus`（`ctx.connection.admit`，401/403/503 直接回，POST 才读 JSON）；`admit` 自 0.3.0-rc.1 起存在，0.4.0 起关联服务键改用 `connection:authentication`，且 0.4.0-alpha.2 起 `workspaceFiles.stat` 签名变更（`scope.roots` + `location.path`），故 `engines.dsh` 锚定 `>=0.4.0-rc.1 <0.5.0`，宿主 `webServer` 默认认证不替代这条语义判断。公开监听器另走插件会话 cookie，两条认证面勿混。
 - **热重载**：client bundle 由桌面 HMR 自动重挂（**禁止刷新页面**）；Host 侧（`src/host/*` / `src/shared.ts`）须 `set_plugin` 关→开 `include:remote-web-ui` 或重启桌面。
 
 ## 高危红线与全局坑速查

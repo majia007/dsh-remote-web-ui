@@ -15,7 +15,7 @@
 import type { Context } from '@deepseek-ai/cordis'
 import { appendFileSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { join } from 'node:path'
+import { isAbsolute, join, resolve } from 'node:path'
 import { API_PREFIX, handleApi, writeJson } from './host/api.ts'
 import { connectionRejection, prepareFence } from './host/connection-fence.ts'
 import { handleFileRequest, type FileSource } from './host/file-route.ts'
@@ -98,9 +98,15 @@ export function apply(ctx: Context): void {
         return undefined
       }
       try {
-        // The workspace stat is the gate: it resolves the path (absolute or
-        // workspace-relative) and refuses anything that is not a regular file.
-        const stat = await workspaceFiles.stat({ sessionId, workspaceRoot }, path, signal)
+        // 0.4.0-alpha.2+ workspaceFiles.stat takes (scope: { sessionId, roots }, location: { path }, signal)
+        // and requires an absolute location.path. Resolve relative paths against the local workspaceRoot
+        // so existing URL callers keep working unchanged.
+        const absolutePath = isAbsolute(path) ? path : resolve(workspaceRoot, path)
+        const stat = await workspaceFiles.stat(
+          { sessionId, roots: [{ host: { kind: 'local' }, rootDir: workspaceRoot }] },
+          { path: absolutePath },
+          signal,
+        )
         const target = await fs.resolve(stat.absolutePath, { signal })
         const info = await fs.stat(target, signal)
         const size = info?.size ?? stat.bytes

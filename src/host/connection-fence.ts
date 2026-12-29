@@ -1,4 +1,4 @@
-// generated from _shared/fence/connection-fence.ts@93fa5cea360b8b60f425f2e9dbca8272d7a84c9be6305ecadef3293d8d476084 — do not edit
+// generated from _shared/fence/connection-fence.ts@cdf8583f2ed92250b4e0bd8e8e088a2e5f9b7f0175b3f07c8732f21dbfcb41d5 — do not edit
 /**
  * connection 信任栅栏(生成文件,勿手改)。
  *
@@ -49,18 +49,19 @@ export type FenceNote = (service: string, error: unknown) => void
 const admissionContexts = new WeakMap<object, FenceContext>()
 
 /**
- * 取一个能合法访问 `connection.authentication` 的同源 ctx。
+ * 取一个能合法访问 `connection:authentication` 的同源 ctx。
  *
- * 0.3.0 的 `connection.admit()` 内部读 `this.authentication`;Cordis 的 service proxy 把
- * 这次读当成**调用方 fiber** 的嵌套服务访问,未 inject `connection.authentication` 就抛
- * `cannot get property "connection.authentication" without inject`——错误落在 handler 里,
+ * 0.3.0+ 的 `connection.admit()` 内部读 `this.authentication`;Cordis 的 service proxy 把
+ * 这次读当成**调用方 fiber** 的嵌套服务访问,未 inject `connection:authentication` 就抛
+ * `cannot get property "connection:authentication" without inject`——错误落在 handler 里,
  * 面板只能整块显示这句话。在调用方 fiber 下注入该子服务后,同一次嵌套访问才被放行。
  *
+ * 0.4.0 起 Cordis 关联服务键由 `.` 改为 `:`(`connection:authentication`)。
  * 注入未就绪(旧宿主 / 测试桩 / 没有 connection 的组合)时返回根 ctx,由调用方走回环
  * 回退;注入本身是懒的,不要求插件把子服务写进静态 `inject`(那会让整个 Host 半边在
  * 没有 Web 服务的组合里激活不了)。
  * @param ctx - 调用方上下文。
- * @returns 已注入 `connection.authentication` 的子 ctx,或原 ctx。
+ * @returns 已注入 `connection:authentication` 的子 ctx,或原 ctx。
  */
 function admissionContext(ctx: FenceContext): FenceContext {
   const inject = (ctx as InjectableFenceContext).inject
@@ -70,7 +71,7 @@ function admissionContext(ctx: FenceContext): FenceContext {
   if (cached !== undefined) return cached
   admissionContexts.set(key, ctx)
   try {
-    inject.call(ctx, ['connection.authentication'], (child) => {
+    inject.call(ctx, ['connection:authentication'], (child) => {
       admissionContexts.set(key, child)
     })
   } catch {

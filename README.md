@@ -6,7 +6,7 @@
 
 ## 安装
 
-要求 DSH `>=0.2.2-rc.1 <0.4.0`（`engines.dsh`，prerelease 参与匹配）。包名：`@jia-tools/dsh-remote-web-ui`。
+要求 DSH `>=0.4.0-rc.1 <0.5.0`（`engines.dsh`，prerelease 参与匹配）。包名：`@jia-tools/dsh-remote-web-ui`。
 
 命令行：
 

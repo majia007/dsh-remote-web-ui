@@ -41,10 +41,25 @@ declare module '@deepseek-ai/cordis' {
     authenticatedUrl?(baseUrl: string): string
   }
 
-  /** 会话工作区作用域（packages/api/workspace-files 的 WorkspaceFileScope）。 */
+  /** 会话工作区作用域（packages/api/workspace-files/src/scope-auth.ts 的 WorkspaceFileScope）。 */
+  export type WorkspaceFileHostLike =
+    | { readonly kind: 'local' }
+    | { readonly kind: 'exec-host'; readonly id: string }
+
+  export interface WorkspaceRootBindingLike {
+    readonly host: WorkspaceFileHostLike
+    readonly rootDir: string
+  }
+
   export interface WorkspaceScopeLike {
     readonly sessionId: string
-    readonly workspaceRoot: string
+    readonly roots: readonly WorkspaceRootBindingLike[]
+  }
+
+  /** 文件位置坐标（packages/api/workspace-files/src/types.ts 的 WorkspaceLocation）。 */
+  export interface WorkspaceLocationLike {
+    readonly hostId?: string
+    readonly path: string
   }
 
   /** 一次工作区文件 stat 的结果（只取本插件用到的字段）。 */
@@ -66,7 +81,7 @@ declare module '@deepseek-ai/cordis' {
    * `maxFileBytes` 上限，下载/播放不能用它。
    */
   export interface WorkspaceFilesLike {
-    stat(scope: WorkspaceScopeLike, path: string, signal: AbortSignal): Promise<WorkspaceFileStatLike>
+    stat(scope: WorkspaceScopeLike, location: WorkspaceLocationLike, signal: AbortSignal): Promise<WorkspaceFileStatLike>
   }
 
   /** 后端文件句柄（packages/fs/fs/src/types.ts 的 FsTarget）。 */
