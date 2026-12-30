@@ -1,4 +1,4 @@
-// generated from _shared/preset/kernel.mjs@5f933282ce339e4eab76a1d7e5290ef854664f20109a6583047ae2843b43a95f — do not edit
+// generated from _shared/preset/kernel.mjs@6d017723c5c77c74fc82ffc7f5c7c766a9654a45014ccf57fedaba9738c6fe76 — do not edit
 /**
  * 本地构建 preset 的稳定内核(生成文件,勿手改)。
  *
@@ -32,6 +32,7 @@ export const PLATFORM_MODULES_BASELINE = [
   'react-dom',
   'react-dom/client',
   '@deepseek-ai/cordis',
+  'cordis',
   'zod',
   '@tanstack/react-virtual',
   '@deepseek-ai/dsh-client-store',
